@@ -131,11 +131,11 @@ rep(
 # ---------------------------------------------------------------- 3b. DNS_RESOLVERS default
 # Upstream defaults to 127.0.0.11, the embedded DNS server of Docker. On Windows nothing listens there: every DNS lookup of
 # nginx/Lua (DNSBL, hostname backends, ...) fails with "WSARecv() failed (10054)" and slows init_worker down. Same public
-# resolvers as the Linux packages and the variables.env template (bwsvc.py).
+# resolvers as the Linux packages (DNS4EU + Cloudflare since 1.6.19, before: Quad9 + Google) and the variables.env template (bwsvc.py).
 rep(
     "common/settings.json",
     '"default": "127.0.0.11",\n    "help": "DNS addresses of resolvers to use.",',
-    '"default": "9.9.9.9 149.112.112.112 8.8.8.8 8.8.4.4",\n    "help": "DNS addresses of resolvers to use.",',
+    '"default": "86.54.11.100 86.54.11.200 1.1.1.1 1.0.0.1",\n    "help": "DNS addresses of resolvers to use.",',
     1,
 )
 
@@ -160,14 +160,14 @@ rep(LEU, 'current_pythonpath.split(":")', 'current_pythonpath.split(__import__("
 rep(LEU, '":".join(pythonpath_entries)', '__import__("os").pathsep.join(pythonpath_entries)', 1)
 
 # ---------------------------------------------------------------- 6. letsencrypt: hooks need an interpreter
+# Since 1.6.19 upstream builds the hook command itself (hook_command(): sys.executable + script, both through shlex.quote, so
+# the shebang is never used). That is the right idea, but certbot runs hooks through cmd.exe on Windows, which does not know
+# shlex's single quotes: with backslashes in the interpreter path shlex.quote() would wrap it in them. Forward slashes are a
+# "safe" shlex string and a drive-letter path works in cmd.exe, so only the separator needs to change (same result as the
+# replacement of 1.6.18, which had no helper to patch). It is spelled chr(92) / '/' because the call sits inside an f-string,
+# where a backslash or a repeated quote character is a syntax error before Python 3.12.
 CBN = "common/core/letsencrypt/jobs/certbot-new.py"
-for hook in ("certbot-auth.py", "certbot-cleanup.py"):
-    rep(
-        CBN,
-        f'JOBS_PATH.joinpath("{hook}").as_posix(),',
-        f'__import__("sys").executable.replace("\\\\", "/") + " " + JOBS_PATH.joinpath("{hook}").as_posix(),',
-        1,
-    )
+rep(CBN, "quote(sys_executable)", "quote(sys_executable.replace(chr(92), '/'))", 1)
 
 # ---------------------------------------------------------------- 7. single root folder: C:\bunkerweb
 # See windows/build/pathrewrite.py. Runs last, so everything above anchors on the original Linux paths.

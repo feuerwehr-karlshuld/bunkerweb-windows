@@ -69,7 +69,7 @@ defaults:
 
 env:
   # Part of every build-cache key: bump it to invalidate all caches
-  CACHE_VERSION: "2"
+  CACHE_VERSION: "3"
   # BunkerWeb's Linux packages use Python 3.14; change here if a dependency has no wheel for it yet
   PYTHON_VERSION: "3.14"
   BUSYBOX_URL: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe
@@ -80,10 +80,11 @@ env:
   # The mirror's version number (6354.0.0) must follow the FRP number of BUSYBOX_URL.
   BUSYBOX_MIRROR_URL: https://community.chocolatey.org/api/v2/package/busybox/6354.0.0
   BUSYBOX_MIRROR_MEMBER: tools/busybox64.exe
-  # 2.13 renamed the .NET Framework build to NET462 (4.6.1 is dropped; every supported Windows Server has 4.7.2+); the
-  # release assets carry a _Release suffix
-  WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.13.0/WinSW.NET462.exe_Release
-  WINSW_SHA256: e139f9c1dec5c87a0f51a01668b6cc819286c26b8d26c21c6a2ac128993496c6
+  # 2.13 renamed the .NET Framework build to NET462 (4.6.1 is dropped; every supported Windows Server has 4.7.2+). Up to 2.13 the
+  # release assets carried a _Release suffix (WinSW.NET462.exe_Release), from 2.14 they do not. The file is saved as WinSW.exe
+  # below, so the name only matters here. Change URL and SHA-256 together; tools-watch.py reports newer releases.
+  WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW.NET462.exe
+  WINSW_SHA256: 362b15af2f8914e56f79b47f464b3ed3b51e11c7aba13a3d33cb536e7e0cdb69
   # nginx.exe links OpenSSL statically (whole archive, for LuaJIT FFI) and BunkerWeb's own images ship OpenSSL 3.5, so the
   # MSYS2 package is pinned to the 3.x series (MSYS2 moved to 4.1.0 in Nov 2026, DLLs are libssl-4-x64.dll then). The MSYS2
   # archive keeps old versions. Change the file name and its SHA-256 together; tools-watch.py reports newer 3.x packages.

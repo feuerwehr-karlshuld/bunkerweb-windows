@@ -4,7 +4,7 @@
 1	api/app/schemas.py	shell command: hostname
 1	api/utils/gunicorn.conf.py	symlink/chmod: .chmod(
 1	api/utils/gunicorn.conf.py	uid/gid: umask
-5	api/utils/gunicorn.conf.py	write open (py): w
+1	api/utils/gunicorn.conf.py	write open (py): w
 1	api/utils/gunicorn.conf.py	write open (py): write_text
 1	bw/entrypoint.sh	/proc: /proc/uptime
 23	bw/entrypoint.sh	/tmp: /tmp/bunkerweb
@@ -90,6 +90,7 @@
 1	common/core/misc/jobs/download-plugins.py	symlink/chmod: .chmod(
 1	common/core/modsecurity/jobs/download-crs-plugins.py	uid/gid: umask
 2	common/core/mtls/jobs/client-cert.py	shell command: openssl
+1	common/core/mtls/mtls.lua	shell command: service
 1	common/core/php/confs/server-http/php.conf	unix socket: unix:
 1	common/core/pro/jobs/download-pro-plugins.py	symlink/chmod: .chmod(
 1	common/core/reverseproxy/confs/http/reverse-proxy.conf	/tmp: /tmp/bunkerweb

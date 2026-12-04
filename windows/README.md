@@ -49,7 +49,7 @@ All of it is written for Linux. The port keeps BunkerWeb's own code and Linux la
 | `systemctl reload bunkerweb-scheduler` | `bwctl reload-scheduler`, which uses a named event (ACL: SYSTEM and Administrators) and is mapped to the scheduler's SIGHUP handler. |
 | Config generator's libssl probe for `ssl_ecdh_curve` (`find_library("ssl")`, `libssl.so.*`) | Loads the shipped `usr\sbin\libssl-3-x64.dll` (patch `templator-load-the-shipped-libssl-...`). |
 | System OpenSSL (`libssl.a` of MSYS2 is linked into `nginx.exe`) | Pinned to the MSYS2 3.x package named in the workflow (`MSYS2_OPENSSL_PKG` + SHA-256), installed with `pacman -U` after the normal install. MSYS2's default moved to OpenSSL 4.1 (`libssl-4-x64.dll`) in November 2026; `build-native.sh` fails early when it does not get 3.x. Moving to 4 needs a look at nginx, lua-nginx-module, lua-resty-openssl (already knows `OPENSSL_4X`) and the DLL globs (`libssl-3*`) first. |
-| `DNS_RESOLVERS` default `127.0.0.11` (Docker's DNS) | Public resolvers (one-line replacement in `apply-windows-port.py`, step 3b). |
+| `DNS_RESOLVERS` default `127.0.0.11` (Docker's DNS) | Public resolvers, the same as the Linux packages (DNS4EU + Cloudflare; one-line replacement in `apply-windows-port.py`, step 3b). |
 | `os.replace` over a live generated file | Retried for up to 20 s on `PermissionError` (patch `sync-tree-retry-replacing-...`), because Windows refuses to replace files that another process has open. |
 
 The port is deliberately **layered**, from the most robust against upstream changes to the most fragile
@@ -65,7 +65,7 @@ The port is deliberately **layered**, from the most robust against upstream chan
 3. **One-line replacements** in [`build/apply-windows-port.py`](build/apply-windows-port.py) (anchored and counted): no
    `load_module` lines, the `select` event model, no `reuseport`, `os.uname()` in `nginx.conf`, the early error log
    path for `nginx -t`, `require "bunkerweb.wincompat"` in `init_by_lua`, the `PYTHONPATH` separator and the hook
-   invocation of Let's Encrypt.
+   interpreter of Let's Encrypt (forward slashes in `sys.executable`).
 4. **The installation root** ([`build/pathrewrite.py`](build/pathrewrite.py)): every BunkerWeb-owned absolute path
    (`/etc/bunkerweb`, `/etc/nginx`, `/usr/share/bunkerweb`, `/var/{cache,tmp,lib,log,run}/bunkerweb`, `/tmp/bunkerweb`,
    `/var/www/html`) in `.py`, `.lua`, `.conf`, `.json`, `.modsec` files (and `.sh` helpers of the core plugins) is
@@ -246,12 +246,12 @@ issue labelled `upstream-update` when the port no longer applies, so the work us
 1. Move the submodule to the new release tag:
    ```sh
    git -C bunkerweb fetch --tags
-   git -C bunkerweb checkout v1.6.19-rc1
+   git -C bunkerweb checkout v1.6.19
    git add bunkerweb
    ```
 2. Move the patch series with git's 3-way merge (nothing is written to `bunkerweb/`):
    ```sh
-   python windows/build/patchtool.py import --force --rev v1.6.19-rc1
+   python windows/build/patchtool.py import --force --rev v1.6.19
    #   conflict: resolve in build/patchwork, `git add`, `git rebase --continue`
    python windows/build/patchtool.py export
    ```
@@ -288,6 +288,16 @@ and `-Wl,-Bsymbolic` for Linux `zlib`, changed `Database.py` / `model.py` / migr
 `*.modsec-crs`, and added `skip_unchanged` in `pushswap.lua` / `api.lua` (which triggers on Windows because `INTEGRATION`
 is `Linux`, shelling out via `busybox` to `sh`, `stat`, `readlink`, `printf`, `find`, `chmod`; `hazards.baseline.txt`
 updated after review, and `chmod`/`stat`/`readlink`/`printf` added to the smoke test's busybox applet check).
+
+The 1.6.19-rc1 -> 1.6.19 upgrade (via rc2) rebased all 11 patches without conflicts (only hunk offsets and `BASE` changed). It
+needed two things: (1) upstream replaced the Let's Encrypt hook invocation with `hook_command()` (interpreter + script through
+`shlex.quote`), so the two hook replacements of `apply-windows-port.py` became one that only turns the backslashes of
+`sys.executable` into forward slashes (`shlex.quote` would single-quote a backslash path, which `cmd.exe` does not understand);
+(2) the `DNS_RESOLVERS` default of the Linux packages moved from Quad9/Google to DNS4EU/Cloudflare, so step 3b and the
+`bwsvc.py` defaults follow. No change in `src/deps` apart from libinjection (a plain C file list, built like before), no
+new requirements, no change to the nginx/Lua loading order; new Lua/conf: `$bw_log_user` and `$auth_user` maps, the `dns_failures`
+shared dict, `mtls_cache_digest` in the session-cache zone name (read-only listing of `var\cache\bunkerweb\mtls`), ALTCHA
+templates. The hazard baseline only gained a false positive (`mtls.lua`, a log string).
 
 ---
 

@@ -15,7 +15,7 @@ HTTP backends on the same server and in the LAN, Let's Encrypt via **HTTP-01** (
 
 ## Hard rules
 
-1. **Never modify anything in `bunkerweb/`.** It is a pinned git submodule (upstream tag, currently v1.6.19-rc1).
+1. **Never modify anything in `bunkerweb/`.** It is a pinned git submodule (upstream tag, currently v1.6.19).
    All Windows changes are applied to a *copy* (`build/src`) at build time by `windows/build/apply-windows-port.py` or come from
    `windows/overlay/`. If upstream code must change, prefer (in this order) a runtime shim in `windows/overlay/`, a pattern in
    `pathrewrite.py`, a patch in `windows/patches/` (via `patchtool.py`, never hand-edited), and only then an anchored one-line
@@ -108,7 +108,7 @@ target commit is the current one (a rerun keeps its number).
 
 - Every job: `core.autocrlf false` + `core.longpaths true`, checkout with submodules, setup-python, then `prepare-src`.
   LF endings matter: the anchored replacements match exact text including newlines.
-- Downloads are pinned and SHA-256 verified (busybox-w32, WinSW 2.13.0 `WinSW.NET462.exe_Release`, and the MSYS2 OpenSSL 3.x package
+- Downloads are pinned and SHA-256 verified (busybox-w32, WinSW 2.14.2 `WinSW.NET462.exe`, and the MSYS2 OpenSSL 3.x package
   `MSYS2_OPENSSL_PKG`, installed with `pacman -U` because MSYS2's default is OpenSSL 4 since Nov 2026). Change URL/name and hash together.
   The nightly `tools-watch` job (`port-check.yml`) reports newer releases of these, of waitress and of every action; an update that
   was looked at and declined goes into `windows/build/tools-watch.ignore` (none at the moment). If you rename `WINSW_URL`, `BUSYBOX_URL`,
@@ -139,7 +139,7 @@ target commit is the current one (a rerun keeps its number).
   add a check to the smoke test if it is cheap. When you cannot test, document the risk.
 - Keep `README.md` consistent with reality: ports, paths, service names, `bwctl` commands, defaults. The operator guide is
   part of the deliverable.
-- Settings defaults quoted in the guide were checked against the 1.6.18 sources (identical to 1.6.18-rc5 for all of them: the rc5 -> 1.6.18 diff touches no `settings.json` and only labels/values of the blacklist presets in `plugin.json`; `LETS_ENCRYPT_CHALLENGE=http`,
+- Settings defaults quoted in the guide were checked against the 1.6.19 sources (the 1.6.18 -> 1.6.19 diff of `settings.json` and the `plugin.json` files only adds `DNS_FAILURE_CACHE_TIME`, the mTLS and ALTCHA settings and changes `DATASTORE_LRU_SIZE`, `LOG_FORMAT`, `PLUGINS_ORDER_ACCESS` and the `DNS_RESOLVERS` default of the *Linux packages*; `LETS_ENCRYPT_CHALLENGE=http`,
   `AUTO_REDIRECT_HTTP_TO_HTTPS=yes`, `DISABLE_DEFAULT_SERVER=no`, `USE_BACKUP=yes`, `USE_MODSECURITY_GLOBAL_CRS=no`,
   `USE_BUNKERNET`/`USE_DNSBL=yes`, `USE_ZSTD=no`). Re-verify after upgrades.
 
@@ -156,7 +156,7 @@ pins itself (below). `tools-watch` watches ours, `upstream-watch` watches Bunker
 |---|---|---|---|---|---|
 | BunkerWeb | submodule `bunkerweb/` (tag) | git | all keys contain `git rev-parse HEAD:bunkerweb` | `upstream-watch` (not tools-watch) | the whole upgrade checklist below |
 | GitHub Actions | `uses: owner/repo@vN` in `.github/workflows/*.yml` and `.github/actions/*/action.yml` | major tag | none | every `uses:`; a new *major* is reported (`@v7` follows v7.x itself), an exact pin (`@v7.0.1`) any newer release | the release notes: Node runtime, renamed or removed inputs, changed defaults (e.g. `upload-artifact` skips hidden files, see Gotchas); cache actions: key semantics |
-| WinSW | `WINSW_URL` + `WINSW_SHA256` in the workflow `env` | SHA-256 | `package` key contains `WINSW_SHA256` | `winsw` | `windows/service/*.xml` (comments say "WinSW 2.x"), the smoke test's service checks: its fail-fast relies on the wrapper log wording `Started process <pid>` and the `roll-by-size` log mode; the asset name changes between releases (`WinSW.NET462.exe_Release` in 2.13) |
+| WinSW | `WINSW_URL` + `WINSW_SHA256` in the workflow `env` | SHA-256 | `package` key contains `WINSW_SHA256` | `winsw` | `windows/service/*.xml` (comments say "WinSW 2.x"), the smoke test's service checks: its fail-fast relies on the wrapper log wording `Started process <pid>` and the `roll-by-size` log mode; the asset name changes between releases (`WinSW.NET462.exe_Release` in 2.13, `WinSW.NET462.exe` from 2.14; the file is saved as `WinSW.exe`, so only the URL cares) |
 | busybox-w32 | `BUSYBOX_URL` (official, frippery.org) + `BUSYBOX_SHA256`; the build tries the mirror `BUSYBOX_MIRROR_URL`/`_MEMBER` first (Chocolatey package of the same release, much more reliable from GitHub's runners) and falls back to `BUSYBOX_URL`; **both must give the same SHA-256** | SHA-256 | `package` key contains `BUSYBOX_SHA256` | `busybox-w32` (frippery.org, GitHub tags as fallback; reads `BUSYBOX_URL`) | the applets BunkerWeb shells out to (smoke test "busybox applets" step); the mirror's version number (`6354.0.0`) must follow the FRP number in `BUSYBOX_URL`; there are no GitHub releases of busybox-w32, frippery.org is the only official binary source |
 | OpenSSL (MSYS2 package, linked statically into `nginx.exe`) | `MSYS2_OPENSSL_PKG` + `MSYS2_OPENSSL_SHA256` in the workflow `env`, installed by the "Pin OpenSSL" step with `pacman -U` | SHA-256 | `native` key contains `MSYS2_OPENSSL_SHA256` | `msys2-openssl` (newest package of the **same major** in the MSYS2 archive; a new major is never reported) | `build-native.sh` "OpenSSL version" group (fails unless `openssl version` is 3.x) and the `libssl-3*.dll` globs, patch 9 (Templator probe loads `libssl-3*.dll`), `lua-resty-openssl`'s version table. A move to 4.x is a project decision, not a bump |
 | waitress (web UI server) | `$WAITRESS_VERSION` in `windows/build/build-python.ps1` | PyPI (no hash) | `python` key hashes that file | `waitress` | `bwsvc.py` UI start-up (`ui_env`), the smoke test's UI step |
@@ -325,9 +325,54 @@ Bump every occurrence (`grep -rn 'uses: owner/repo@' .github`), including `.gith
 
 ## Current state
 
-*Last updated 2026-11-27 (upgrade to 1.6.19-rc1). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
+*Last updated 2026-12-04 (upgrade to 1.6.19). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
 history below refer to `apply-windows-port.py` as it was before the robustness refactor (the multi-line ones are now patches, see the ledger in
 `windows/patches/README.md`).*
+
+- **Upgrade v1.6.19-rc1 -> v1.6.19 (2026-12-04, Linux port check green with lupa/jinja2, nothing of it has run in CI):**
+  the submodule moved from `c80b2e7` (`v1.6.19-rc1`) to `f4cb4ff` (`v1.6.19`, `src/VERSION` = `1.6.19`, so tag `v1.6.19-win1`, a regular release marked
+  *latest*; the `v1.6.19-rc1-win*` pre-releases, if any, do not count for the revision number). `rc2` lies in between and was never ported.
+  - `patchtool.py import --rev v1.6.19` rebased all 11 patches without a conflict; `export` changed `BASE` and the hunk offsets of four patches only.
+  - **One stale anchor pair, fixed:** upstream rc2 (`[#4249]`) added `hook_command()` to `certbot-new.py` (`sys.executable` + script, both through
+    `shlex.quote`). Our step 6 (the two `JOBS_PATH.joinpath("certbot-auth.py"|"certbot-cleanup.py")` replacements) found nothing; it is now one replacement,
+    `quote(sys_executable)` -> `quote(sys_executable.replace(chr(92), '/'))` (`chr(92)` because it sits in an f-string). Reason: `shlex.quote` single-quotes a path with backslashes and certbot runs hooks
+    through `cmd.exe`. With forward slashes the path is shlex-safe (no quotes) and `C:/bunkerweb/...python.exe` works in `cmd.exe`. **Unverified in CI** (the hook
+    command line is only exercised by a real HTTP-01 issuance; the smoke test never gets that far): on the trial server check `certbot-new` in the scheduler
+    log for `manual-auth-hook` errors, and that the quoted-or-not form of the command matches what `cmd.exe` accepts.
+  - **`DNS_RESOLVERS` default of the Linux packages** moved to `86.54.11.100 86.54.11.200 1.1.1.1 1.0.0.1` (DNS4EU, Cloudflare; Google dropped); step 3b of
+    `apply-windows-port.py`, `VARIABLES_ENV_DEFAULT` and `TMP_ENV_DEFAULTS` in `bwsvc.py` and README 7.2/12 follow. Existing `variables.env` files keep their value.
+    README claim to re-check on a real server: the Spamhaus note in 12.3 (it names the default resolvers generically now).
+  - `src/deps`: only libinjection 4.0.1 -> 4.0.3 (built by ModSecurity's `build/win32/CMakeLists.txt` from three unchanged file names, so no change in
+    `build-modsecurity.ps1`; the C diff is portable but has not been compiled with MSVC). The `modsecurity` cache key changes through the submodule commit.
+    `install.sh` only dropped the Docker special case of nginx 1.30.7. No new nginx module, Lua library, requirements file, `linux/scripts` change that `bwsvc.py`
+    needs (the scripts only changed the DNS default and made the dev-DB version update a bound parameter, which `bwsvc.py` already does).
+  - New runtime bits reviewed, no shim needed: `$auth_user`/`$bw_auth_user`/`$bw_log_user` maps and `lua_shared_dict dns_failures[_stream]` (plain nginx),
+    `mtls_cache_digest()` in `Templator.py` (read-only walk of `var\cache\bunkerweb\mtls`, rewritten path, runs in the generator; it raises on an unreadable file,
+    so a sharing violation on a live-replaced `ca.pem` would keep the previous configuration for one run), mTLS/ALTCHA Lua + `client-cert.py` (`cryptography`, pure
+    Python), `_write_secret_file` in `scheduler/main.py` (`mkstemp` + `os.replace`, fine on Windows), ALTCHA templates under `/bunkerweb/usr/share/...`
+    (rewritten). The `_SENSITIVE_LETSENCRYPT_JOB_CACHE_RX` regexes with `folder:/var/cache/bunkerweb/...` were rewritten by `pathrewrite.py` as intended.
+  - Hazard baseline: one new entry reviewed as a false positive (`mtls.lua`: the string `"service "` in a log message), `gunicorn.conf.py` shrank; 223 entries, 394 occurrences.
+  - `CACHE_VERSION` bumped 2 -> 3 on request (not strictly needed: no build script, workflow or pin changed, and the submodule commit invalidates the
+    BunkerWeb-dependent keys). It does force fresh `modsecurity`, `native`, `python` and `package` builds, and drops the conan packages of the ModSecurity build, so
+    the first run of 1.6.19 is certain to be cold.
+  - Tools check (`tools-watch.py`, 2026-12-04): all actions on their newest major, busybox-w32 (FRP-6354), waitress and the MSYS2 OpenSSL 3.x package current; conan
+    floats in `>=2.27.1,<3` (2.35.0 is the newest), CPython 3.14. The only update found was WinSW 2.13.0 -> 2.14.2, taken in the next entry.
+
+- **WinSW 2.13.0 -> 2.14.2 (2026-12-04, unverified in CI, on request, in the same change set as the 1.6.19 upgrade):** `WINSW_URL` is now
+  `.../v2.14.2/WinSW.NET462.exe` (the `_Release` suffix of 2.13 is gone) and `WINSW_SHA256` `362b15af2f8914e56f79b47f464b3ed3b51e11c7aba13a3d33cb536e7e0cdb69`,
+  computed from a real download (788992 bytes) and equal to the digest GitHub shows. It is in the `package` cache key, so the installer rebuilds; `tools-watch.py`
+  reads only the version from the URL and still parses it. Release notes read: 2.14.0 adds an arm64 build and rejects Basic auth over cleartext in YAML download
+  entries (not used: our service definitions are XML without downloads); 2.14.1 (tagged `v.2.14.1`, "not tagged properly") stops requiring an elevated token for
+  restart; 2.14.2 stops disposing processes in the exit callback. Nothing in them touches the `Started process <pid>` log wording or `roll-by-size`, but that is read
+  from the notes, not from the code or a run. **Two WinSW steps are now unverified at once (2.12.0 -> 2.13.0 never ran either), on top of the 1.6.19 upgrade:**
+  if the smoke test fails in the service steps, suspect the wrapper first (`bwctl`/service stop and restart, the fail-fast step's `Started process` count in
+  `<svc>.wrapper.log`, uninstall), and the exit-callback change of 2.14.2 for a stop that hangs or leaves a child process; reverting is the two `env` lines.
+  - Docs: README (version, release naming, a 1.6.18 -> 1.6.19 notes block replacing the rc1 one), `windows/README.md` (mapping table, upgrade notes).
+  - Unverified (CI only): the whole pipeline on the new commit (first run is all cache misses, `modsecurity` ~20 min); the Let's Encrypt hook command line (above);
+    mTLS on Windows (the plugin now runs in the access phase of every service and the session-cache zone name changes with the CA/CRL files; nothing in the smoke
+    test uses `MTLS_VERIFY_CLIENT`); the `Version` step must print `1.6.19` / revision 1 and mark the release *latest*.
+  - Note for the next upgrade: the first `python` on this dev machine is blocked by the agent's terminal rule; `build/venv/bin/python` works
+    (`PATH=<repo>/build/venv/bin:... bash windows/build/port-check.sh`).
 
 - **Upgrade v1.6.18 -> v1.6.19-rc1 (2026-11-27, Linux port check green without lupa/jinja2 installed locally, nothing of it has run in CI):**
   the submodule moved from `b80cb2e` (`v1.6.18`) to `c80b2e7` (`v1.6.19-rc1`, `src/VERSION` = `1.6.19~rc1`).
@@ -590,7 +635,7 @@ history below refer to `apply-windows-port.py` as it was before the robustness r
   (OpenSSL whole-archive, libModSecurity import lib, module linking), Python 3.14 wheel availability, `stage.ps1`
   required-files check, installer script, runtime behaviour of the shims and `bwsvc.py` in the smoke test (reload via named
   events, certbot invocation, WinSW service dependencies).
-- After a green run on `v1.6.19-rc1` (which publishes the pre-release `v1.6.19-rc1-win1`, not *latest*; when final `v1.6.19` is tagged, upgrade to that for a regular release): trial on a non-critical server including a Let's Encrypt *staging* issuance.
+- After a green run on `v1.6.19` (publishes the regular release `v1.6.19-win1`, marked *latest*): trial on a non-critical server including a Let's Encrypt *staging* issuance.
 - Operator guide and installer have never run on a real server. Do not describe anything as "tested" beyond what the smoke test
   in a green CI run covers.
 

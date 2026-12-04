@@ -2,3 +2,6 @@
 windows/patches/*.patch -text
 windows/patches/.patches text eol=lf
 windows/patches/BASE text eol=lf
+
+# Licence texts shipped in the installer are verbatim copies (their SHA-256 is recorded in windows/licenses/components.json)
+windows/licenses/texts/** -text

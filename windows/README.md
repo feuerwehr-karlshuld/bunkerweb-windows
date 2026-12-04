@@ -48,7 +48,7 @@ All of it is written for Linux. The port keeps BunkerWeb's own code and Linux la
 | gunicorn | waitress (web UI) and uvicorn (API). |
 | `systemctl reload bunkerweb-scheduler` | `bwctl reload-scheduler`, which uses a named event (ACL: SYSTEM and Administrators) and is mapped to the scheduler's SIGHUP handler. |
 | Config generator's libssl probe for `ssl_ecdh_curve` (`find_library("ssl")`, `libssl.so.*`) | Loads the shipped `usr\sbin\libssl-3-x64.dll` (patch `templator-load-the-shipped-libssl-...`). |
-| System OpenSSL (`libssl.a` of MSYS2 is linked into `nginx.exe`) | Pinned to the MSYS2 3.x package named in the workflow (`MSYS2_OPENSSL_PKG` + SHA-256), installed with `pacman -U` after the normal install. MSYS2's default moved to OpenSSL 4.1 (`libssl-4-x64.dll`) in November 2026; `build-native.sh` fails early when it does not get 3.x. Moving to 4 needs a look at nginx, lua-nginx-module, lua-resty-openssl (already knows `OPENSSL_4X`) and the DLL globs (`libssl-3*`) first. |
+| System OpenSSL (`libssl.a` of the distribution is linked into `nginx.exe`) | **Always the version BunkerWeb's own images require** (`libssl3>=X.Y.Z` in `bunkerweb/src/bw/Dockerfile`, 3.5.10 for BunkerWeb 1.6.19). Built from OpenSSL's official source tarball by `build-native.sh` (`OPENSSL_VERSION` + `OPENSSL_SHA256` in the workflow env) with the UCRT64 GCC of MSYS2, which cannot supply it itself (its archive stops at 3.5.4, its default is 4.x). Static archives go into `nginx.exe`, `openssl.exe` and `libssl-3-x64.dll` / `libcrypto-3-x64.dll` come from the same build. `check-openssl-pin.py` keeps the pin in step with BunkerWeb, see [OpenSSL: the version of BunkerWeb](#openssl-the-version-of-bunkerweb). |
 | `DNS_RESOLVERS` default `127.0.0.11` (Docker's DNS) | Public resolvers, the same as the Linux packages (DNS4EU + Cloudflare; one-line replacement in `apply-windows-port.py`, step 3b). |
 | `os.replace` over a live generated file | Retried for up to 20 s on `PermissionError` (patch `sync-tree-retry-replacing-...`), because Windows refuses to replace files that another process has open. |
 
@@ -95,14 +95,16 @@ against the newest BunkerWeb release, which opens an issue when the port no long
 | Check | Script | Finds |
 |---|---|---|
 | unit tests | `build/test-port.py` (+ `test-winffi.lua`) | regressions in the path rewrite (golden cases), the `isabs` shim, the Lua ffi proxy (fake ffi in LuaJIT through `lupa`), the patch lint, the pin parsing of `tools-watch.py` |
+| licence texts | `build/collect-licenses.py --sources-only` | a shipped component whose licence text moved, a vendored component `build-native.sh` uses that the manifest does not know, a UI library that changed version (its text may not apply), a tampered verbatim text |
+| OpenSSL pin | `build/check-openssl-pin.py` | the OpenSSL the port builds differs from the one BunkerWeb's images require (or BunkerWeb stopped pinning one) |
 | patch series lint | `build/patchtool.py lint` | patches without reason / `Upstream:` / `Check:` lines |
 | apply the port | `build/apply-windows-port.py` | stale patches and anchors, overlay collisions |
 | static checks | `build/check-port.py` | every changed file still compiles (Python), parses (LuaJIT, Jinja2, JSON); `wincompat` is first in `init_by_lua`; no `reuseport` left |
 | hazard scan | `build/scan-hazards.py` | new Linux-isms (libc symbols, shell commands, native libraries, `fork`, signals, ...) compared with `build/hazards.baseline.txt` |
 
 A third nightly job of the same workflow, `tools-watch` (`build/tools-watch.py`, declined updates in `build/tools-watch.ignore`),
-looks at what this repository pins itself rather than at BunkerWeb: every GitHub Action, WinSW, busybox-w32, waitress and the MSYS2
-OpenSSL 3.x package. It keeps one
+looks at what this repository pins itself rather than at BunkerWeb: every GitHub Action, WinSW, busybox-w32, waitress and the
+OpenSSL patch releases of the pinned series (reported, but not taken on their own, see below). It keeps one
 issue labelled `tooling-update` current and closes it when nothing is left. Its parsing of the pins is part of the unit tests.
 
 None of this proves that the port *runs*: the smoke test of the main pipeline still does that.
@@ -121,6 +123,8 @@ windows/
     port-check.sh             the fast checks below, in one command
     test-port.py, test-winffi.lua   unit tests (path rewrite, isabs shim, Lua ffi proxy)
     check-port.py             syntax checks of every file the port changed
+    collect-licenses.py       third-party licence texts of the installer + the notice (stdlib only; stage.ps1 runs it); the gate for "every shipped component has its text"
+    check-openssl-pin.py      the OpenSSL of the port is the version BunkerWeb's images require (offline; --online / --hash verify a tarball)
     scan-hazards.py, hazards.baseline.txt   new Linux-isms in upstream code, compared with a reviewed baseline
     tools-watch.py, tools-watch.ignore      nightly check for newer releases of the pinned tools and actions
     build-modsecurity.ps1     libModSecurity.dll (MSVC 2022 + conan + CMake)
@@ -129,6 +133,7 @@ windows/
     prepare-requirements.py   merges BunkerWeb's hashed requirement files (drops uvloop)
     stage.ps1                 assembles the tree that mirrors C:\bunkerweb\
   installer/bunkerweb.iss     Inno Setup 6 script
+  licenses/                   components.json (what ships, under which licence, where the text comes from) + texts/ (verbatim texts, SHA-256 in the manifest)
   patches/                    the patch series (*.patch, .patches, BASE) and its ledger (README.md)
   overlay/
     src/bw/lua/bunkerweb/wincompat.lua     Lua compatibility layer (copied into the patched sources)
@@ -259,6 +264,8 @@ issue labelled `upstream-update` when the port no longer applies, so the work us
 3. Run `bash windows/build/port-check.sh` (needs `pip install lupa jinja2`). Fix what it reports, in this order of
    preference: a shim in `overlay/`, a pattern in `pathrewrite.py`, a patch, a one-line replacement in
    `apply-windows-port.py`.
+   It also compares the OpenSSL version of the port with the one BunkerWeb's images require; when that fails, follow
+   [OpenSSL: the version of BunkerWeb](#openssl-the-version-of-bunkerweb) (two lines in the workflow, checked against the official tarball).
 4. Read the **hazard scan** report: every new line is something upstream now does that nobody has looked at on Windows
    (a new libc function, shell command, native library, `fork`, signal, text-mode write, ...). Decide whether it needs
    a shim or patch; then refresh the baseline with `python windows/build/scan-hazards.py build/src --update` and commit it with the
@@ -299,6 +306,56 @@ new requirements, no change to the nginx/Lua loading order; new Lua/conf: `$bw_l
 shared dict, `mtls_cache_digest` in the session-cache zone name (read-only listing of `var\cache\bunkerweb\mtls`), ALTCHA
 templates. The hazard baseline only gained a false positive (`mtls.lua`, a log string).
 
+### OpenSSL: the version of BunkerWeb
+
+**The rule:** the port always builds the OpenSSL version that BunkerWeb's own images require, so that the TLS library under
+`nginx.exe`, `lua-resty-openssl` and the `openssl` CLI is the one BunkerWeb is built and tested with. Not the newest, not what MSYS2 happens
+to offer, not an LTS we like better: the same.
+
+**Where BunkerWeb says which version it uses.** `bunkerweb/src/bw/Dockerfile` (the nginx image, the one that decides) and the scheduler, ui,
+api, autoconf and all-in-one Dockerfiles install `"libcrypto3>=3.5.10-r0" "libssl3>=3.5.10-r0" "openssl>=3.5.10-r0"` from Alpine, with a CVE
+comment, whenever a security release makes Alpine's default too old. The floor is the version BunkerWeb ships and tests with. (The Linux
+packages use the distribution's own `libssl-dev`, which carries no version.)
+
+**Where the port says it.** `OPENSSL_VERSION` and `OPENSSL_SHA256` in the `env` block of
+`.github/workflows/bunkerweb-windows.yml`. `build/build-native.sh` downloads that release from GitHub (fallback: openssl.org), verifies the
+SHA-256, builds it with MSYS2's UCRT64 GCC into a private directory and takes the headers, the static archives (linked into `nginx.exe`),
+`openssl.exe`, `openssl.cnf` and the two DLLs from there, never from the MSYS2 prefix. At the end of the script `nginx -V` must say
+`built with OpenSSL <version>` and the shipped DLLs must be the built ones; the smoke test checks the installed `openssl.exe` and
+`nginx.exe` again. Why not a MSYS2 package: its archive stops at 3.5.4 (BunkerWeb needs 3.5.10), and the default moved to 4.x.
+
+**What enforces it.** `build/check-openssl-pin.py` runs in `port-check.sh`, therefore on every push and in the nightly `upstream-watch` against the newest
+BunkerWeb release. It fails when the two versions differ (in either direction), when BunkerWeb stops pinning `libssl3` in the nginx image
+(then there is no version to follow, and a human has to decide the new source of truth), or when the hash is malformed. The nightly
+`tools-watch` additionally lists newer *patch* releases of the pinned series, so that a security release does not go unnoticed; it never
+changes the pin, and never proposes another series.
+
+**When BunkerWeb raises its floor** (a new BunkerWeb release, or the nightly `upstream-update` issue):
+
+1. `python windows/build/check-openssl-pin.py` names the version BunkerWeb requires now.
+2. `python windows/build/check-openssl-pin.py --hash <that version>` downloads the release from GitHub *and* openssl.org, requires that both
+   tarballs are identical and equal to the `.sha256` file OpenSSL publishes, and prints the two lines:
+   ```yaml
+   OPENSSL_VERSION: "3.5.11"
+   OPENSSL_SHA256: "<64 hex digits>"
+   ```
+   Put them into the workflow `env`, together. (Never copy a hash from an issue or a guess.)
+3. Same series (`3.5.x`): that is all, the native cache key contains `OPENSSL_SHA256`, so `nginx.exe` is rebuilt. Read the OpenSSL release
+   notes (`NEWS.md` of the branch) for changes that touch what the port uses: the `ssl_ecdh_curve` probe (`SSL_CTX_ctrl`), `openssl.exe`
+   options used by the jobs (`req`, `x509`, `crl`, `pkcs7`), CRL checking for mTLS.
+4. **Another series** (BunkerWeb moves to 3.6, 4.0, ...): `build-native.sh` refuses everything but `3.x`, because the `libssl-3*.dll` globs, the Templator
+   patch and the DLL names (`libssl-3-x64.dll`) assume the 3 series; a new major also needs a look at nginx, lua-nginx-module and
+   lua-resty-openssl (`OPENSSL_4X` exists), at `OPENSSL_CONF`/`openssl.cnf`, and at the `--online` hash check. Do that deliberately, then relax the guard.
+5. `bash windows/build/port-check.sh`, then CI: the `native` job is the first place that builds OpenSSL, and its log shows the version
+   line and the `nginx -V` check.
+
+**Deviating on purpose** (taking a security release before BunkerWeb does) is possible, but it is a decision against the rule: change the pin and
+`check-openssl-pin.py` will fail on purpose; say in `AGENTS.md` "Current state" why, and what has to happen to return to lockstep.
+
+Known limits of this setup (all CI-only): OpenSSL is compiled with the MSYS2 GCC and configured as `mingw64 shared no-tests no-docs`
+(`--prefix=/bunkerweb/usr --openssldir=ssl`, so `OPENSSLDIR` is the rooted path `/bunkerweb/usr/ssl`, like every other path of the port; the services
+also set `OPENSSL_CONF=C:\bunkerweb\usr\ssl\openssl.cnf`). The engines and the legacy provider are built but not shipped, as with the MSYS2 package before.
+
 ---
 
 ## Known limitations
@@ -329,13 +386,53 @@ submodule commit.
 
 Keep this repository public, or provide the source in another way, whenever you distribute builds.
 
-Bundled third-party components keep their own licences, including:
+### Third-party licence texts in the installer
 
-- nginx (BSD-2);
-- LuaJIT (MIT);
-- OpenSSL (Apache-2.0);
-- ModSecurity (Apache-2.0);
-- CPython (PSF);
-- busybox-w32 (GPLv2);
-- WinSW (MIT);
-- the MSYS2/MinGW runtime libraries (various).
+The installer carries code of many projects under their own licences (nginx and the OpenResty modules, OpenSSL, LuaJIT, ModSecurity and the libraries it
+links, the MSYS2/MinGW libraries behind the DLLs, WinSW, busybox-w32, CPython and every Python package, the web UI's JavaScript libraries, ...). Apache-2.0,
+the BSD and MIT licences, the GPL and CC BY ask whoever redistributes binaries to pass the licence text (and sometimes an attribution or the source) on, so
+**the installer ships all of them**, below `C:\bunkerweb\usr\share\licenses\bunkerweb\`:
+
+- `THIRD-PARTY-NOTICES.md`: the index. One table per group (what it is, version, licence, what it is used for, a link to the text), the AGPL source offer for
+  this release, and the points that need a human to read them (below).
+- one folder per group: `bunkerweb\` (AGPLv3), `vendored\` (what `build-native.sh` compiles), `native\` (OpenSSL, the MSYS2 packages),
+  `modsecurity-deps\` (the conan packages linked into `libModSecurity.dll`), `python\` (CPython, every wheel's licence files), `ui\` (the web UI libraries),
+  `tools\` (WinSW, busybox-w32), `bunkerweb-tree\` (OWASP CRS, topojson-client).
+
+**How it is assembled** (all of it in `build/collect-licenses.py`, run by `stage.ps1` with the private CPython; stdlib only):
+
+| Component | Where the text comes from |
+|---|---|
+| vendored sources (`bunkerweb/src/deps/src`) | the component's `LICENSE`/`COPYING` file; for the OpenResty modules that have none, the "Copyright and License" section of their README, extracted verbatim; `lbase64` and `luajit-geoip` have their own statements |
+| OpenSSL | `LICENSE.txt` of the tarball that was built (`build-native.sh`) |
+| MSYS2 libraries behind the shipped DLLs | the files each owning package installs below `share/licenses` (`pacman -Qo`/`-Ql` in `build-native.sh`), plus name, version and licence from `pacman -Qi` |
+| libModSecurity's static dependencies | `<package folder>\licenses` of every conan package of the build (`build-modsecurity.ps1`, from `conan install --format=json`) |
+| CPython and Python packages | `LICENSE.txt` of the runtime, the licence files in each `*.dist-info` |
+| WinSW, busybox-w32, the UI libraries, ApexCharts | verbatim texts in `windows/licenses/texts/`, each with its SHA-256 and source in `windows/licenses/components.json` |
+
+`windows/licenses/components.json` is the hand-maintained manifest: which vendored component is shipped, its licence, which file holds the text. It is **also a gate**:
+`collect-licenses.py` fails the package job when something that ships has no licence text, when a text no longer matches the version it was taken from, or when
+`build-native.sh` compiles a `deps/src/<dir>` the manifest does not know. `port-check.sh` runs the source part of it (`--sources-only`) on every push and in the
+nightly `upstream-watch`, so a BunkerWeb upgrade that moves a licence file, adds a nginx module or a Lua library, or bumps a UI library shows up there first.
+
+**What to do on a change:**
+
+- *New vendored component* (BunkerWeb added a module or library, `build-native.sh` uses a new `$D/<dir>`): add it to `"vendored"` (licence from its text; `files`, or
+  `extract` for a README section, or `block` for a statement inside a source file). The check names the directory.
+- *A UI library or ApexCharts changed version* (the check string in `"ui_libraries"` no longer appears in the file): read the licence of the new version (ApexCharts
+  changed its licence in 2026), fetch the text from the npm tarball of **that** version into `windows/licenses/texts/ui/`, update the entry (`version`, `check`, `texts`) and
+  the SHA-256 in `static_texts`. A unit test ties the WinSW/busybox-w32 texts to their pins in the workflow, so bumping either also needs a look at its licence.
+- *New Python dependency*: nothing, wheels bring their own files (the notice lists the ones that do not, under "Gaps").
+- Static texts are verbatim: `.gitattributes` marks `windows/licenses/texts/**` as `-text`, edit them only by replacing them with a fresh copy and updating the hash.
+
+**Things that need a human decision** (they are repeated at the top of the notice):
+
+- **ApexCharts 6.x** (web UI) is no longer open source: a Community licence for organisations with less than US$2M annual revenue, paid licences otherwise, an OEM
+  licence for redistribution. It comes from upstream BunkerWeb and cannot be changed here (`bunkerweb/` is read-only); the text ships and is flagged. If the licence
+  does not fit your organisation, tell BunkerWeb, or see the "Not open source" note in `AGENTS.md`.
+- **busybox-w32** is GPL v2 only: the notice names the source of the exact binary (the pinned commit), which is the offer for the source.
+- **DB-IP Lite** databases (CC BY 4.0) need the attribution that the notice carries.
+- The Microsoft Visual C++ runtime DLLs next to `libModSecurity.dll` are Microsoft's redistributable code, not open source; they are listed with the licence terms URL.
+
+Bundled third-party components, in short (the notice is the complete list): nginx (BSD-2), the OpenResty modules (BSD-2), LuaJIT (MIT), OpenSSL (Apache-2.0),
+ModSecurity (Apache-2.0), OWASP CRS (Apache-2.0), CPython (PSF), busybox-w32 (GPLv2), WinSW (MIT), the MSYS2/MinGW runtime libraries (various).

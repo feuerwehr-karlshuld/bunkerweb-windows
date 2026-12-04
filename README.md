@@ -9,6 +9,7 @@ sources, and this README is the operator guide for installing and running it.
 | Host OS | Windows Server 2019 / 2022 / 2025, x64, Desktop Experience or Core |
 | BunkerWeb | 1.6.19, built natively for Windows by this repository (`windows/`, GitHub Actions) |
 | Runtime | nginx with OpenResty modules, LuaJIT, ModSecurity v3 + OWASP CRS, CPython 3.14, all bundled |
+| TLS library | OpenSSL 3.5 (LTS), always the version BunkerWeb's own images require; linked into `nginx.exe`, `openssl.exe` is bundled |
 | Services | Four Windows services (WinSW), no containers, no VMs, no WSL |
 | Certificates | Let's Encrypt, **HTTP-01** challenge (DNS records are maintained by hand) |
 | Configuration | Configuration as code (`variables.env` in git); the web UI is optional |
@@ -1275,6 +1276,15 @@ not at bunkerity/bunkerweb.
 **Licence:** BunkerWeb is licensed under the AGPLv3. This port and its installer are a modified version under the same licence.
 The complete corresponding source is this repository (including `windows/` and the `bunkerweb` submodule commit) at the tag
 the installer was built from. Keep the repository public, or otherwise provide the source, if you distribute the installer.
+
+**Third-party licences:** the installer contains many other projects under their own licences, and ships every licence text in
+`C:\bunkerweb\usr\share\licenses\bunkerweb\` (start with `THIRD-PARTY-NOTICES.md`). Three things in it are worth knowing:
+
+- The web UI's charts library **ApexCharts** (part of upstream BunkerWeb) is **not open source any more**: it is free only for
+  organisations with less than US$2 million annual revenue, otherwise a paid or OEM licence is required. Check that yours qualifies
+  if you use the web UI; the API, scheduler and nginx do not use it.
+- **busybox-w32** is GPLv2; the notice names the source of the exact binary.
+- The bundled IP geolocation databases are *IP Geolocation by DB-IP* (CC BY 4.0).
 
 ---
 

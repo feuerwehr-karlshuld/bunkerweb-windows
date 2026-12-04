@@ -10,11 +10,12 @@ What is checked, and where the pin is read from (so there is no second list to m
   * WinSW         `WINSW_URL`          in .github/workflows/bunkerweb-windows.yml
   * busybox-w32   `BUSYBOX_URL`        in the same file (latest: frippery.org, fallback: the GitHub tags)
   * waitress      `$WAITRESS_VERSION`  in windows/build/build-python.ps1 (latest: PyPI)
-  * OpenSSL       `MSYS2_OPENSSL_PKG`  in the workflow: the MSYS2 package that is pinned to the 3.x series (nginx.exe links it
-                  statically); the newest package of the same major in the MSYS2 archive is the "latest". A new major
-                  (4.x) is deliberately not reported: moving to it is a decision, see windows/patches/README.md
+  * OpenSSL       `OPENSSL_VERSION`    in the workflow (the source tarball build-native.sh compiles; it follows BunkerWeb's own
+                  pin, see check-openssl-pin.py). The "latest" is the newest patch release of the SAME series (3.5.x): a newer
+                  one is reported so that you know about a security release, but it is not taken on its own, the report
+                  says so. Never another series: that is BunkerWeb's decision.
 
-Not checked, because they float on purpose: conan (a range), the other MSYS2 packages, Inno Setup, pywin32/colorama/tzdata,
+Not checked, because they float on purpose: conan (a range), the MSYS2 packages, Inno Setup, pywin32/colorama/tzdata,
 the CPython patch version, the runner image.
 
 An update you looked at and decided against is listed in windows/build/tools-watch.ignore
@@ -115,11 +116,11 @@ def find_pins(repo=REPO):
     else:
         missing.append(f"BUSYBOX_URL (busybox-w64-FRP-<n>-g<hash>.exe) in {WORKFLOW}")
 
-    match = re.search(r"^\s*MSYS2_OPENSSL_PKG:\s*mingw-w64-ucrt-x86_64-openssl-(\d+(?:\.\d+)*-\d+)-any\.pkg\.tar\.zst\s*$", workflow, re.M)
+    match = re.search(r'^\s*OPENSSL_VERSION:\s*"?(\d+\.\d+\.\d+)"?\s*(?:#.*)?$', workflow, re.M)
     if match:
-        pins.append(Pin("package", "msys2-openssl", match.group(1), WORKFLOW))
+        pins.append(Pin("tool", "openssl", match.group(1), WORKFLOW))
     else:
-        missing.append(f"MSYS2_OPENSSL_PKG (mingw-w64-ucrt-x86_64-openssl-<version>-<rel>-any.pkg.tar.zst) in {WORKFLOW}")
+        missing.append(f'OPENSSL_VERSION: "<x.y.z>" in {WORKFLOW}')
 
     match = re.search(r"^\$WAITRESS_VERSION\s*=\s*'([\d.]+)'", read_text(repo / BUILD_PYTHON), re.M)
     if match:
@@ -177,20 +178,26 @@ def latest_pypi(name):
     return data["info"]["version"], f"https://pypi.org/project/{name}/"
 
 
-def package_version_key(text):
-    """'3.6.5-1' -> (3, 6, 5, 1): version and pkgrel compared together."""
-    return tuple(int(part) for part in re.split(r"[.-]", text))
+def newest_patch_in_series(tag_names, current):
+    """'openssl-3.5.11' in the tags, '3.5.10' pinned -> '3.5.11'. Only releases of the pinned major.minor count (no alpha/beta,
+    no other series); None when there is nothing in that series."""
+    series = version_tuple(current)[:2]
+    patches = []
+    for name in tag_names:
+        match = re.match(r"^openssl-(\d+)\.(\d+)\.(\d+)$", name)
+        if match and (int(match.group(1)), int(match.group(2))) == series:
+            patches.append(int(match.group(3)))
+    return "{}.{}.{}".format(*series, max(patches)) if patches else None
 
 
-def newest_msys2_openssl(current):
-    """Newest package of the pinned major in the MSYS2 archive (which keeps old versions)."""
-    listing = fetch("https://repo.msys2.org/mingw/ucrt64/")
-    found = re.findall(r'href="mingw-w64-ucrt-x86_64-openssl-(\d+(?:\.\d+)*-\d+)-any\.pkg\.tar\.zst"', listing)
-    major = package_version_key(current)[0]
-    candidates = [version for version in found if package_version_key(version)[0] == major]
-    if not candidates:
-        raise LookupError(f"no openssl {major}.x package found in the MSYS2 archive")
-    return max(candidates, key=package_version_key), "https://repo.msys2.org/mingw/ucrt64/"
+def newest_openssl(current):
+    """Newest patch release of the pinned OpenSSL series. A new series (3.6, 4.x) is never reported: BunkerWeb decides that."""
+    major, minor = version_tuple(current)[:2]
+    refs = json.loads(fetch(f"https://api.github.com/repos/openssl/openssl/git/matching-refs/tags/openssl-{major}.{minor}.?per_page=100"))
+    latest = newest_patch_in_series([ref["ref"].rsplit("/", 1)[-1] for ref in refs], current)
+    if latest is None:
+        raise LookupError(f"no openssl-{major}.{minor}.x release tag found")
+    return latest, "https://github.com/openssl/openssl/releases"
 
 
 def check(pins, ignored):
@@ -208,9 +215,9 @@ def check(pins, ignored):
             elif pin.name == "busybox-w32":
                 latest, url = latest_busybox()
                 outdated = int(latest) > int(pin.current)
-            elif pin.name == "msys2-openssl":
-                latest, url = newest_msys2_openssl(pin.current)
-                outdated = package_version_key(latest) > package_version_key(pin.current)
+            elif pin.name == "openssl":
+                latest, url = newest_openssl(pin.current)
+                outdated = version_is_newer(pin.current, latest)
             elif pin.name == "waitress":
                 latest, url = latest_pypi("waitress")
                 outdated = version_is_newer(pin.current, latest)
@@ -237,10 +244,19 @@ def markdown(updates, warnings):
         lines.append(f"| [{update.pin.name}]({update.url}) | `{update.pin.current}` | `{update.latest}` | `{update.pin.where}` |")
     lines += [
         "",
-        "How to proceed: read the release notes, change the pin (for WinSW, busybox and the MSYS2 OpenSSL package the URL/file name **and** its SHA-256 together, "
+        "How to proceed: read the release notes, change the pin (for WinSW and busybox the URL/file name **and** its SHA-256 together, "
         "in the workflow `env`), bump `CACHE_VERSION` when a tool changes, and let the main workflow run. A release you decide "
         "against goes into `windows/build/tools-watch.ignore` with the reason; this issue then closes by itself.",
     ]
+    if any(update.pin.name == "openssl" for update in updates):
+        lines += [
+            "",
+            "**OpenSSL is not bumped on its own.** The port builds the version that BunkerWeb's images require (`libssl3>=X.Y.Z` in "
+            "`bunkerweb/src/bw/Dockerfile`), enforced by `windows/build/check-openssl-pin.py`. A newer patch release of the series is listed "
+            "here so that you know about it; BunkerWeb raises its floor within days of a security release, and the next `Port check` "
+            "against that BunkerWeb release then fails and names the two lines to change. If you want a release sooner than BunkerWeb, that "
+            "is a deliberate deviation from the rule in `AGENTS.md`: decide it explicitly, do not take it silently.",
+        ]
     if warnings:
         lines += ["", "Could not be checked this time:", ""] + [f"- {warning}" for warning in warnings]
     return "\n".join(lines) + "\n"

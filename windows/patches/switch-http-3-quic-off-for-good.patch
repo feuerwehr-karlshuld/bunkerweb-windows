@@ -12,7 +12,7 @@ Upstream: none, Windows specific (nginx has no HTTP/3 on Windows)
 Check: `nginx -V` of the Windows build lists --with-http_v3_module, or the smoke test passes with the HTTP3 blocks enabled
 
 diff --git a/common/confs/default-server-http.conf b/common/confs/default-server-http.conf
-index 7f311ab..a20bc26 100644
+index 38589e5..24c1ebc 100644
 --- a/common/confs/default-server-http.conf
 +++ b/common/confs/default-server-http.conf
 @@ -74,7 +74,7 @@ server {
@@ -25,7 +25,7 @@ index 7f311ab..a20bc26 100644
  		{% for k, port in all.items() if k.startswith("HTTPS_PORT") and port %}
  	listen 0.0.0.0:{{ port }} quic reuseport default_server;
 diff --git a/common/confs/server-http/ssl-certificate-lua.conf b/common/confs/server-http/ssl-certificate-lua.conf
-index aa8e794..764b1d5 100644
+index ba836a4..22e2122 100644
 --- a/common/confs/server-http/ssl-certificate-lua.conf
 +++ b/common/confs/server-http/ssl-certificate-lua.conf
 @@ -51,7 +51,7 @@ listen [::]:{{ port }}{{ common_options }};

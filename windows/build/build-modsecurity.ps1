@@ -10,6 +10,7 @@
   Output (in -Out):
     libModSecurity.dll
     *.dll                Visual C++ runtime DLLs (Microsoft.VC143.CRT)
+    licenses\            components.tsv + the licence texts of the conan packages linked into the DLL (read by collect-licenses.py)
 
 .PARAMETER Src
   Path to the *patched copy* of bunkerweb/src (see patch-modsecurity.py).
@@ -76,6 +77,51 @@ $dll = Get-ChildItem -Path $build -Recurse -Filter 'libModSecurity.dll' | Select
 if (-not $dll) { throw 'libModSecurity.dll was not produced' }
 Copy-Item $dll.FullName $Out
 Write-Host "libModSecurity.dll: $($dll.FullName) ($([math]::Round($dll.Length / 1MB, 1)) MB)"
+
+# ------------------------------------------------------------------ licences of what is linked into the DLL
+# libModSecurity.dll statically links the conan packages of build/win32/conanfile.txt (yajl, pcre2, libxml2, Lua, libcurl, lmdb, libmaxminddb, Poco, ...),
+# whose licence texts have to ship with the installer. Every conan package carries its texts in <package folder>\licenses. They are collected here, next to
+# the DLL, and travel through the native build into the stage tree (windows/build/collect-licenses.py reads <Out>\licenses\components.tsv and fails the
+# package job when it is missing or empty). This step only warns: the 20 minute build above must not be lost over a licence file.
+$licDir = Join-Path $Out 'licenses'
+if (Test-Path $licDir) { Remove-Item -Recurse -Force $licDir }
+New-Item -ItemType Directory -Force -Path $licDir | Out-Null
+$rows = [System.Collections.Generic.List[string]]::new()
+Push-Location $win32
+try {
+    # the same install again (everything is in the cache, nothing is rebuilt), this time asking for the resolved graph as JSON on stdout
+    $json = conan install . -s compiler.cppstd=17 --output-folder=build --settings=build_type=Release --settings=arch=x86_64 --format=json 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "conan install --format=json exited with $LASTEXITCODE" }
+    $graph = ($json -join "`n") | ConvertFrom-Json -AsHashtable
+    foreach ($node in @($graph['graph']['nodes'].Values)) {
+        $ref = [string]$node['ref']
+        if ($ref -notmatch '^(?<name>[^/]+)/(?<version>[^#@\s]+)') { continue }   # the root (conanfile.txt) has no package
+        $name = $Matches['name']; $version = $Matches['version']
+        $folder = [string]$node['package_folder']
+        if (-not $folder -and $node['package_id']) { $folder = (& conan cache path "$($ref):$($node['package_id'])" 2>$null | Select-Object -First 1) }
+        $license = $node['license']
+        $license = if ($license -is [System.Collections.IEnumerable] -and $license -isnot [string]) { ($license | ForEach-Object { [string]$_ }) -join ' OR ' } else { [string]$license }
+        $url = [string]$node['homepage']
+        if (-not $url) { $url = [string]$node['url'] }
+        $textDir = "$name-$version"
+        $target = Join-Path $licDir $textDir
+        New-Item -ItemType Directory -Force -Path $target | Out-Null
+        $texts = if ($folder) { Join-Path $folder 'licenses' } else { $null }
+        if ($texts -and (Test-Path $texts)) { Copy-Item -Recurse -Force (Join-Path $texts '*') $target }
+        $count = @(Get-ChildItem -Recurse -File $target).Count
+        if ($count -eq 0) { Write-Host "::warning::conan package $name/$version has no licence text (package folder: $folder)" }
+        Write-Host "  $name/$version [$license]: $count licence file(s)"
+        $rows.Add((@('conan', $name, $version, ($license -replace "`t", ' '), $url, $textDir) -join "`t"))
+    }
+}
+catch {
+    Write-Host "::warning::could not collect the licences of libModSecurity's conan dependencies: $($_.Exception.Message)"
+}
+finally {
+    Pop-Location
+}
+[System.IO.File]::WriteAllLines((Join-Path $licDir 'components.tsv'), $rows)   # UTF-8 without BOM, also fine for an empty list
+Write-Host "licences of $($rows.Count) conan package(s) written to $licDir"
 
 # Visual C++ runtime next to the DLL (nginx.exe lives in the same directory on the target)
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'

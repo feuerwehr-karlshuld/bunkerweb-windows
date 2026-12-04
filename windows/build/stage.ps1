@@ -11,6 +11,7 @@
   <Out>\usr\bin\               busybox (sh), openssl, sqlite3, luajit, bwctl.cmd, bwcli.cmd
   <Out>\usr\ssl\openssl.cnf
   <Out>\usr\share\misc\magic.mgc
+  <Out>\usr\share\licenses\bunkerweb\   THIRD-PARTY-NOTICES.md + the licence text of every bundled component
   <Out>\etc\nginx\mime.types
   <Out>\var\tmp\bunkerweb\{asn,country}.mmdb
 #>
@@ -22,7 +23,11 @@ param(
     [Parameter(Mandatory)] [string] $Python,      # output of build-python.ps1
     [Parameter(Mandatory)] [string] $Busybox,     # busybox-w64 executable
     [Parameter(Mandatory)] [string] $WinSW,       # WinSW executable
-    [Parameter(Mandatory)] [string] $Out
+    [Parameter(Mandatory)] [string] $Out,
+    [string] $ReleaseVersion = '',   # BunkerWeb version of this release (named in THIRD-PARTY-NOTICES.md)
+    [string] $PortRevision = '',     # Windows port revision
+    [string] $SourceUrl = '',        # repository that holds the corresponding source (AGPLv3)
+    [string] $SourceTag = ''         # release tag of this build
 )
 
 $ErrorActionPreference = 'Stop'
@@ -105,6 +110,23 @@ foreach ($xml in Get-ChildItem "$Windows\service\*.xml") {
     Copy-Item $WinSW (Join-Path $svc ($xml.BaseName + '.exe'))
 }
 
+# ------------------------------------------------------------------ third-party licence texts
+# The installer carries code of many projects under their own licences: nginx and the OpenResty modules, OpenSSL, LuaJIT, ModSecurity and what it links,
+# the MSYS2 libraries behind the DLLs, WinSW, busybox-w32, CPython and every Python package, the web UI's JavaScript libraries. collect-licenses.py puts
+# the text of each into <Out>\usr\share\licenses\bunkerweb and writes the index. It is also the gate: it exits non-zero when something that ships has
+# no licence text, when a text no longer matches the version it was taken from, or when build-native.sh ships a component it does not know.
+Write-Host '::group::third-party licences'
+$licenseArgs = @('-X', 'utf8', (Join-Path $Windows 'build\collect-licenses.py'),
+    '--out', "$Out\usr\share\licenses\bunkerweb", '--src', $Src, '--repo', $Repo,
+    '--port-license', (Join-Path $Windows '..\LICENSE'), '--native', $Native, '--python', $Python)
+if ($ReleaseVersion) { $licenseArgs += @('--version', $ReleaseVersion) }
+if ($PortRevision)   { $licenseArgs += @('--revision', $PortRevision) }
+if ($SourceUrl)      { $licenseArgs += @('--source-url', $SourceUrl) }
+if ($SourceTag)      { $licenseArgs += @('--tag', $SourceTag) }
+& (Join-Path $Python 'python\python.exe') @licenseArgs
+if ($LASTEXITCODE -ne 0) { throw 'collect-licenses.py failed: a bundled component has no licence text (see above)' }
+Write-Host '::endgroup::'
+
 # ------------------------------------------------------------------ build information
 $info = @()
 foreach ($file in "$Native\BUILDINFO", "$Python\BUILDINFO-python") {
@@ -117,11 +139,18 @@ $info | Set-Content -Encoding ascii "$bw\windows\BUILDINFO"
 Get-Content "$bw\windows\BUILDINFO"
 
 # sanity checks
+$lic = "$Out\usr\share\licenses\bunkerweb"
 foreach ($required in "$Out\usr\sbin\nginx.exe", "$Out\usr\sbin\lua51.dll", "$Out\usr\sbin\libModSecurity.dll",
     "$bw\python\python.exe", "$bw\python\python3.exe", "$bw\windows\bwsvc.py", "$bw\deps\lib\lua\cjson.so",
     "$bw\deps\lib\lua\libz.so", "$bw\deps\lib\libmaxminddb.so", "$bw\deps\python\bin\certbot",
     "$bw\deps\python\certbot_dns_transip\.VERSION", "$bw\deps\python\certifi\cacert.pem",
-    "$bw\lua\bunkerweb\wincompat.lua", "$bw\lua\bunkerweb\winffi.lua", "$Out\usr\bin\busybox.exe") {
+    "$bw\lua\bunkerweb\wincompat.lua", "$bw\lua\bunkerweb\winffi.lua", "$Out\usr\bin\busybox.exe",
+    # OpenSSL of the native build: the CLI, the DLLs of the config generator's libssl probe, and the openssl.cnf that the services'
+    # OPENSSL_CONF points at
+    "$Out\usr\bin\openssl.exe", "$Out\usr\sbin\libssl-3-x64.dll", "$Out\usr\sbin\libcrypto-3-x64.dll", "$Out\usr\ssl\openssl.cnf",
+    # licence texts that must be in the package (Apache-2.0 asks redistributors to include its text; GPLv2 of busybox, MIT of WinSW, ...)
+    "$lic\THIRD-PARTY-NOTICES.md", "$lic\bunkerweb\LICENSE.md", "$lic\native\OpenSSL\LICENSE.txt", "$lic\vendored\nginx\LICENSE",
+    "$lic\tools\busybox-w32\busybox-w32-GPL-2.0.txt", "$lic\tools\WinSW\WinSW-MIT.txt", "$lic\python\cpython\LICENSE.txt") {
     if (-not (Test-Path $required)) { throw "Staged tree is missing $required" }
 }
 $size = (Get-ChildItem -Recurse -File $Out | Measure-Object -Sum Length).Sum

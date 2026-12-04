@@ -1,0 +1,784 @@
+{
+  "schema": 1,
+  "comment": "What the installer ships, and where each licence text comes from (see windows/build/collect-licenses.py). 'vendored' follows bunkerweb/src/deps/src; build-native.sh's $D/<dir> list is checked against it. Verbatim texts live in windows/licenses/texts (SHA-256 recorded here). Maintained by hand; port-check.sh and the unit tests keep it honest.",
+  "static_texts": {
+    "ApexCharts-6.10.0-LICENSE.md": {
+      "sha256": "57a78c6256ea5b216045019a264dd50c0b14e282b295f0cfaef82d62d9dbb816",
+      "source": "https://registry.npmjs.org/apexcharts/-/apexcharts-6.10.0.tgz (package licence file; line endings normalised to LF)"
+    },
+    "WinSW-MIT.txt": {
+      "sha256": "1cdf703c10a70e5973bf3acf2a5eeabe7746237155b92db2034aeae26fdf7802",
+      "source": "https://raw.githubusercontent.com/winsw/winsw/v2.14.2/LICENSE.txt",
+      "for": {
+        "pin": "winsw",
+        "version": "2.14.2"
+      }
+    },
+    "busybox-w32-GPL-2.0.txt": {
+      "sha256": "bbfc9843646d483c334664f651c208b9839626891d8f17604db2146962f43548",
+      "source": "https://raw.githubusercontent.com/rmyorston/busybox-w32/5f09fb446/LICENSE",
+      "for": {
+        "pin": "busybox-w32",
+        "version": "6354"
+      },
+      "note": "the LICENSE file of the commit the pinned binary (FRP-6354-g5f09fb446) was built from; it contains the full GPL v2"
+    },
+    "ui/Ace-1.45.2-LICENSE.txt": {
+      "sha256": "850f545c5254e8c08204edb2a6d50bbb72727c38a82982c17a84bebf6064cdf8",
+      "source": "https://registry.npmjs.org/ace-builds/-/ace-builds-1.45.2.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/Bootstrap-5.3.8-LICENSE.txt": {
+      "sha256": "4620c84ad5ce8602ff65640ed6b7c8b78ebb9e036584f0ebc1ccc88206a4bb51",
+      "source": "https://registry.npmjs.org/bootstrap/-/bootstrap-5.3.8.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/DOMPurify-3.4.17-LICENSE-MPL.txt": {
+      "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+      "source": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/DOMPurify-3.4.17-LICENSE.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "source": "https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/DataTables-2.3.8-LICENSE.txt": {
+      "sha256": "62b5fdd54371b4f6bd07a60dbc78b38814f49a8028213f540dc2733cad605382",
+      "source": "https://registry.npmjs.org/datatables.net/-/datatables.net-2.3.8.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/DataTables-Buttons-3.2.6-LICENSE.txt": {
+      "sha256": "62b5fdd54371b4f6bd07a60dbc78b38814f49a8028213f540dc2733cad605382",
+      "source": "https://registry.npmjs.org/datatables.net-buttons/-/datatables.net-buttons-3.2.6.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/JSZip-3.10.1-LICENSE.markdown": {
+      "sha256": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4",
+      "source": "https://registry.npmjs.org/jszip/-/jszip-3.10.1.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/Leaflet-1.9.4-LICENSE.txt": {
+      "sha256": "bbc959aaef7488b38942e7f05cfd1244351f8bce54261951ea17dd7cf60f894b",
+      "source": "https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/canvas-confetti-1.9.4-LICENSE.txt": {
+      "sha256": "fd44477c30a832a1dee9ef0b6cfb34677fbe5ef58c0cf655d27c646f11bb2f7a",
+      "source": "https://registry.npmjs.org/canvas-confetti/-/canvas-confetti-1.9.4.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/flatpickr-4.6.13-LICENSE.md": {
+      "sha256": "5fd57afc3905651175947ae44818e91ffcf5b605e4c88fac42d9700243bd9095",
+      "source": "https://registry.npmjs.org/flatpickr/-/flatpickr-4.6.13.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/i18next-27.2.10-LICENSE.txt": {
+      "sha256": "1cd0a2b02a6cc40ef8ee16310d13eeffdd7b5de4a562fd3ee7c921d8eb54f60a",
+      "source": "https://registry.npmjs.org/i18next/-/i18next-27.2.10.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/i18next-browser-languagedetector-8.3.1-LICENSE.txt": {
+      "sha256": "29b8ae456ef442e53a98df183ad088cf98c2ece73aa84c462330c43e665b8ab2",
+      "source": "https://registry.npmjs.org/i18next-browser-languagedetector/-/i18next-browser-languagedetector-8.3.1.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/i18next-http-backend-4.1.2-LICENSE.txt": {
+      "sha256": "cb8cbae10ab2c80b8d29961fe8cda053a198113396903413a914493eea25551f",
+      "source": "https://registry.npmjs.org/i18next-http-backend/-/i18next-http-backend-4.1.2.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/ipaddr.js-2.5.0-LICENSE.txt": {
+      "sha256": "62568a2d1337b77171ecca9db10579163446de1ba6151678e81f06cdc199971b",
+      "source": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-2.5.0.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/jQuery-4.0.0-LICENSE.txt": {
+      "sha256": "d4db9ebe6f29f5168eac45ad713f055623ac5d0dcd5ba92da23d650ae012020d",
+      "source": "https://registry.npmjs.org/jquery/-/jquery-4.0.0.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/lottie-player-2.0.12-LICENSE.txt": {
+      "sha256": "398a02a6e9ada64d60a18c04f4d48b40b0e5eb65402d1581903f906d683e8f54",
+      "source": "https://registry.npmjs.org/@lottiefiles%2Flottie-player/-/lottie-player-2.0.12.tgz (package licence file; line endings normalised to LF)"
+    },
+    "ui/perfect-scrollbar-1.5.6-LICENSE.txt": {
+      "sha256": "58ca49a0a0917f046518fd93f6415f197303a7fd06ae52a217d7ec0e7e07b76f",
+      "source": "https://registry.npmjs.org/perfect-scrollbar/-/perfect-scrollbar-1.5.6.tgz (package licence file; line endings normalised to LF)"
+    }
+  },
+  "vendored": [
+    {
+      "id": "nginx",
+      "dir": "nginx",
+      "name": "nginx",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "ngx_devel_kit",
+      "dir": "ngx_devel_kit",
+      "name": "ngx_devel_kit",
+      "license": "BSD-3-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-nginx-module",
+      "dir": "lua-nginx-module",
+      "name": "lua-nginx-module",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "stream-lua-nginx-module",
+      "dir": "stream-lua-nginx-module",
+      "name": "stream-lua-nginx-module",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-upstream-nginx-module",
+      "dir": "lua-upstream-nginx-module",
+      "name": "lua-upstream-nginx-module",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "extract": {
+        "file": "README.md",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "headers-more-nginx-module",
+      "dir": "headers-more-nginx-module",
+      "name": "headers-more-nginx-module",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "nginx_cookie_flag_module",
+      "dir": "nginx_cookie_flag_module",
+      "name": "nginx_cookie_flag_module",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "ngx_brotli",
+      "dir": "ngx_brotli",
+      "name": "ngx_brotli",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "brotli",
+      "dir": "brotli",
+      "name": "brotli",
+      "license": "MIT",
+      "ships": "nginx.exe (compiled in statically), via ngx_brotli",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "zstd",
+      "dir": "zstd",
+      "name": "zstd",
+      "license": "BSD-3-Clause (also offered under GPL-2.0-only; used under BSD)",
+      "ships": "nginx.exe (compiled in statically) (static libzstd)",
+      "files": [
+        "LICENSE",
+        "COPYING"
+      ]
+    },
+    {
+      "id": "zstd-nginx-module",
+      "dir": "zstd-nginx-module",
+      "name": "zstd-nginx-module",
+      "license": "BSD-2-Clause",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE",
+        "NOTICE"
+      ]
+    },
+    {
+      "id": "modsecurity-nginx",
+      "dir": "modsecurity-nginx",
+      "name": "modsecurity-nginx",
+      "license": "Apache-2.0",
+      "ships": "nginx.exe (compiled in statically)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "modsecurity",
+      "dir": "modsecurity",
+      "name": "modsecurity",
+      "license": "Apache-2.0",
+      "ships": "libModSecurity.dll",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "libinjection",
+      "dir": "libinjection",
+      "name": "libinjection",
+      "license": "BSD-3-Clause",
+      "ships": "libModSecurity.dll (compiled in)",
+      "files": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "mbedtls",
+      "dir": "mbedtls",
+      "name": "mbedtls",
+      "license": "Apache-2.0 (also offered under GPL-2.0-or-later; used under Apache-2.0)",
+      "ships": "libModSecurity.dll (compiled in)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "luajit",
+      "dir": "luajit",
+      "name": "luajit",
+      "license": "MIT (plus public-domain parts, see the text)",
+      "ships": "lua51.dll, luajit.exe",
+      "files": [
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "id": "lua-cjson",
+      "dir": "lua-cjson",
+      "name": "lua-cjson",
+      "license": "MIT",
+      "ships": "cjson.so (Lua C module)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-gd",
+      "dir": "lua-gd",
+      "name": "lua-gd",
+      "license": "MIT",
+      "ships": "gd.so (Lua C module)",
+      "files": [
+        "COPYING"
+      ]
+    },
+    {
+      "id": "lualogging",
+      "dir": "lualogging",
+      "name": "lualogging",
+      "license": "MIT",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "COPYRIGHT"
+      ]
+    },
+    {
+      "id": "lua-ffi-zlib",
+      "dir": "lua-ffi-zlib",
+      "name": "lua-ffi-zlib",
+      "license": "MIT",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE.txt"
+      ]
+    },
+    {
+      "id": "lua-resty-core",
+      "dir": "lua-resty-core",
+      "name": "lua-resty-core",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-dns",
+      "dir": "lua-resty-dns",
+      "name": "lua-resty-dns",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-lock",
+      "dir": "lua-resty-lock",
+      "name": "lua-resty-lock",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-lrucache",
+      "dir": "lua-resty-lrucache",
+      "name": "lua-resty-lrucache",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-redis",
+      "dir": "lua-resty-redis",
+      "name": "lua-resty-redis",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-string",
+      "dir": "lua-resty-string",
+      "name": "lua-resty-string",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-upload",
+      "dir": "lua-resty-upload",
+      "name": "lua-resty-upload",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.markdown",
+        "heading": "Copyright and License"
+      }
+    },
+    {
+      "id": "lua-resty-env",
+      "dir": "lua-resty-env",
+      "name": "lua-resty-env",
+      "license": "Apache-2.0",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-http",
+      "dir": "lua-resty-http",
+      "name": "lua-resty-http",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-ipmatcher",
+      "dir": "lua-resty-ipmatcher",
+      "name": "lua-resty-ipmatcher",
+      "license": "Apache-2.0",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-mlcache",
+      "dir": "lua-resty-mlcache",
+      "name": "lua-resty-mlcache",
+      "license": "MIT",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-openssl",
+      "dir": "lua-resty-openssl",
+      "name": "lua-resty-openssl",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-random",
+      "dir": "lua-resty-random",
+      "name": "lua-resty-random",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-redis-connector",
+      "dir": "lua-resty-redis-connector",
+      "name": "lua-resty-redis-connector",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "extract": {
+        "file": "README.md",
+        "heading": "Licence"
+      }
+    },
+    {
+      "id": "resty-redis-cluster",
+      "dir": "resty-redis-cluster",
+      "name": "resty-redis-cluster",
+      "license": "Apache-2.0",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-session",
+      "dir": "lua-resty-session",
+      "name": "lua-resty-session",
+      "license": "BSD-2-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lua-resty-template",
+      "dir": "lua-resty-template",
+      "name": "lua-resty-template",
+      "license": "BSD-3-Clause",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "files": [
+        "LICENSE"
+      ]
+    },
+    {
+      "id": "lbase64",
+      "dir": "lbase64",
+      "name": "lbase64",
+      "license": "MIT OR Unlicense (public domain), at your choice",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "note": "Both licence texts are at the end of base64.lua; the repository has no licence file.",
+      "block": {
+        "file": "base64.lua",
+        "marker": "This software is available under 2 licenses"
+      }
+    },
+    {
+      "id": "luajit-geoip",
+      "dir": "luajit-geoip",
+      "name": "luajit-geoip",
+      "license": "MIT (as declared in its rockspec)",
+      "ships": "Lua library (usr\\share\\bunkerweb\\deps\\lib\\lua)",
+      "evidence": [
+        "geoip-dev-1.rockspec"
+      ],
+      "note": "The upstream repository carries no licence text; MIT is what its rockspec declares."
+    }
+  ],
+  "bunkerweb_trees": [
+    {
+      "id": "owasp-crs-v4",
+      "name": "OWASP CoreRuleSet v4",
+      "license": "Apache-2.0",
+      "url": "https://github.com/coreruleset/coreruleset",
+      "ships": "ModSecurity rules (usr\\share\\bunkerweb\\core\\modsecurity\\files\\coreruleset-v4)",
+      "file": "common/core/modsecurity/files/coreruleset-v4/LICENSE"
+    },
+    {
+      "id": "owasp-crs-v3",
+      "name": "OWASP CoreRuleSet v3",
+      "license": "Apache-2.0",
+      "url": "https://github.com/coreruleset/coreruleset",
+      "ships": "ModSecurity rules (usr\\share\\bunkerweb\\core\\modsecurity\\files\\coreruleset-v3)",
+      "file": "common/core/modsecurity/files/coreruleset-v3/LICENSE"
+    },
+    {
+      "id": "topojson-client",
+      "name": "topojson-client",
+      "license": "ISC",
+      "url": "https://github.com/topojson/topojson-client",
+      "ships": "web UI (ui\\app\\static\\libs\\topojson-client)",
+      "file": "ui/app/static/libs/topojson-client/LICENSE"
+    }
+  ],
+  "ui_libraries": [
+    {
+      "name": "Ace",
+      "version": "1.45.2",
+      "license": "BSD-3-Clause",
+      "url": "https://github.com/ajaxorg/ace",
+      "ships": "web UI (ui\\app\\static\\libs\\ace)",
+      "texts": [
+        "ui/Ace-1.45.2-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/ace/src-min/ace.js",
+        "contains": "1.45.2"
+      }
+    },
+    {
+      "name": "ApexCharts",
+      "version": "6.10.0",
+      "license": "ApexCharts Community / Commercial / OEM licence (not open source)",
+      "url": "https://apexcharts.com/license",
+      "ships": "web UI (ui\\app\\static\\libs\\apexcharts)",
+      "texts": [
+        "ApexCharts-6.10.0-LICENSE.md"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/apexcharts/apexcharts.min.js",
+        "contains": "ApexCharts v6.10.0"
+      },
+      "note": "NOT an open-source licence: free only for organisations with less than US$2M annual revenue (Community), otherwise a paid or OEM licence. Shipped by upstream BunkerWeb's web UI (home page charts)."
+    },
+    {
+      "name": "Bootstrap",
+      "version": "5.3.8",
+      "license": "MIT",
+      "url": "https://getbootstrap.com/",
+      "ships": "web UI (ui\\app\\static\\libs\\bootstrap)",
+      "texts": [
+        "ui/Bootstrap-5.3.8-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/bootstrap/bootstrap.bundle.min.js",
+        "contains": "Bootstrap v5.3.8"
+      }
+    },
+    {
+      "name": "canvas-confetti",
+      "version": "1.9.4",
+      "license": "ISC",
+      "url": "https://github.com/catdad/canvas-confetti",
+      "ships": "web UI (ui\\app\\static\\libs\\canvas-confetti)",
+      "texts": [
+        "ui/canvas-confetti-1.9.4-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "DataTables",
+      "version": "2.3.8",
+      "license": "MIT",
+      "url": "https://datatables.net/",
+      "ships": "web UI (ui\\app\\static\\libs\\datatables)",
+      "texts": [
+        "ui/DataTables-2.3.8-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/datatables/datatables.min.js",
+        "contains": "DataTables 2.3.8"
+      }
+    },
+    {
+      "name": "DataTables Buttons",
+      "version": "3.2.6",
+      "license": "MIT",
+      "url": "https://datatables.net/extensions/buttons/",
+      "ships": "web UI (ui\\app\\static\\libs\\datatables)",
+      "texts": [
+        "ui/DataTables-Buttons-3.2.6-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/datatables/datatables.min.js",
+        "contains": "Buttons for DataTables 3.2.6"
+      }
+    },
+    {
+      "name": "JSZip (inside the DataTables bundle)",
+      "version": "3.10.1",
+      "license": "MIT OR GPL-3.0-or-later (used under the MIT option)",
+      "url": "https://stuk.github.io/jszip/",
+      "ships": "web UI (ui\\app\\static\\libs\\datatables)",
+      "texts": [
+        "ui/JSZip-3.10.1-LICENSE.markdown"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/datatables/datatables.min.js",
+        "contains": "JSZip v3.10.1"
+      },
+      "note": "Bundled in datatables.min.js."
+    },
+    {
+      "name": "DOMPurify",
+      "version": "3.4.17",
+      "license": "MPL-2.0 OR Apache-2.0",
+      "url": "https://github.com/cure53/DOMPurify",
+      "ships": "web UI (ui\\app\\static\\libs\\purify)",
+      "texts": [
+        "ui/DOMPurify-3.4.17-LICENSE.txt",
+        "ui/DOMPurify-3.4.17-LICENSE-MPL.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/purify/purify.min.js",
+        "contains": "DOMPurify 3.4.17"
+      }
+    },
+    {
+      "name": "flatpickr",
+      "version": "4.6.13",
+      "license": "MIT",
+      "url": "https://flatpickr.js.org/",
+      "ships": "web UI (ui\\app\\static\\libs\\flatpickr)",
+      "texts": [
+        "ui/flatpickr-4.6.13-LICENSE.md"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/flatpickr/flatpickr.min.js",
+        "contains": "flatpickr v4.6.13"
+      }
+    },
+    {
+      "name": "i18next",
+      "version": "27.2.10",
+      "license": "MIT",
+      "url": "https://www.i18next.com/",
+      "ships": "web UI (ui\\app\\static\\libs\\i18next)",
+      "texts": [
+        "ui/i18next-27.2.10-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "i18next HTTP backend",
+      "version": "4.1.2",
+      "license": "MIT",
+      "url": "https://github.com/i18next/i18next-http-backend",
+      "ships": "web UI (ui\\app\\static\\libs\\i18next)",
+      "texts": [
+        "ui/i18next-http-backend-4.1.2-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "i18next browser language detector",
+      "version": "8.3.1",
+      "license": "MIT",
+      "url": "https://github.com/i18next/i18next-browser-languageDetector",
+      "ships": "web UI (ui\\app\\static\\libs\\i18next)",
+      "texts": [
+        "ui/i18next-browser-languagedetector-8.3.1-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "ipaddr.js",
+      "version": "2.5.0",
+      "license": "MIT",
+      "url": "https://github.com/whitequark/ipaddr.js",
+      "ships": "web UI (ui\\app\\static\\libs\\ipaddr.js)",
+      "texts": [
+        "ui/ipaddr.js-2.5.0-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "jQuery",
+      "version": "4.0.0",
+      "license": "MIT",
+      "url": "https://jquery.com/",
+      "ships": "web UI (ui\\app\\static\\libs\\jquery)",
+      "texts": [
+        "ui/jQuery-4.0.0-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/jquery/jquery.min.js",
+        "contains": "jQuery v4.0.0"
+      }
+    },
+    {
+      "name": "Leaflet",
+      "version": "1.9.4",
+      "license": "BSD-2-Clause",
+      "url": "https://leafletjs.com/",
+      "ships": "web UI (ui\\app\\static\\libs\\leaflet)",
+      "texts": [
+        "ui/Leaflet-1.9.4-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/leaflet/leaflet.min.js",
+        "contains": "Leaflet 1.9.4"
+      }
+    },
+    {
+      "name": "lottie-player",
+      "version": "2.0.12",
+      "license": "MIT",
+      "url": "https://github.com/LottieFiles/lottie-player",
+      "ships": "web UI (ui\\app\\static\\libs\\lottie-player)",
+      "texts": [
+        "ui/lottie-player-2.0.12-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "perfect-scrollbar",
+      "version": "1.5.6",
+      "license": "MIT",
+      "url": "https://github.com/mdbootstrap/perfect-scrollbar",
+      "ships": "web UI (ui\\app\\static\\libs\\perfect-scrollbar)",
+      "texts": [
+        "ui/perfect-scrollbar-1.5.6-LICENSE.txt"
+      ],
+      "check": {
+        "file": "ui/app/static/libs/perfect-scrollbar/perfect-scrollbar.min.js",
+        "contains": "perfect-scrollbar v1.5.6"
+      }
+    }
+  ],
+  "tools": [
+    {
+      "name": "WinSW",
+      "pin": "winsw",
+      "license": "MIT",
+      "url": "https://github.com/winsw/winsw",
+      "text": "WinSW-MIT.txt",
+      "ships": "the four Windows service wrappers (bunkerweb-*.exe)",
+      "note": "Unmodified upstream binary (WinSW.NET462.exe)."
+    },
+    {
+      "name": "busybox-w32",
+      "pin": "busybox-w32",
+      "license": "GPL-2.0-only",
+      "url": "https://frippery.org/busybox/",
+      "text": "busybox-w32-GPL-2.0.txt",
+      "ships": "usr\\bin\\busybox.exe and sh.exe (the shell and utilities that BunkerWeb's Lua code and the scheduler shell out to)"
+    }
+  ],
+  "statements": [
+    {
+      "section": "Data",
+      "name": "DB-IP Lite databases (asn.mmdb, country.mmdb)",
+      "license": "CC-BY-4.0",
+      "url": "https://db-ip.com/db/download/ip-to-country-lite",
+      "ships": "usr\\share\\bunkerweb\\misc and var\\tmp\\bunkerweb (BunkerWeb also downloads newer ones)",
+      "note": "IP Geolocation by DB-IP (https://db-ip.com). Licensed under the Creative Commons Attribution 4.0 International licence (https://creativecommons.org/licenses/by/4.0/); attribution is required."
+    },
+    {
+      "section": "Runtime libraries",
+      "name": "Microsoft Visual C++ runtime (vcruntime140, msvcp140, ...)",
+      "license": "Microsoft redistributable terms (not open source)",
+      "url": "https://visualstudio.microsoft.com/license-terms/",
+      "ships": "usr\\sbin, next to libModSecurity.dll (built with MSVC)",
+      "note": "Redistributed under the Redistributable Code terms of the Visual Studio licence."
+    }
+  ]
+}

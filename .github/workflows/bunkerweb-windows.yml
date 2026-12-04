@@ -69,7 +69,7 @@ defaults:
 
 env:
   # Part of every build-cache key: bump it to invalidate all caches
-  CACHE_VERSION: "2"
+  CACHE_VERSION: "3"
   # BunkerWeb's Linux packages use Python 3.14; change here if a dependency has no wheel for it yet
   PYTHON_VERSION: "3.14"
   BUSYBOX_URL: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe
@@ -80,15 +80,20 @@ env:
   # The mirror's version number (6354.0.0) must follow the FRP number of BUSYBOX_URL.
   BUSYBOX_MIRROR_URL: https://community.chocolatey.org/api/v2/package/busybox/6354.0.0
   BUSYBOX_MIRROR_MEMBER: tools/busybox64.exe
-  # 2.13 renamed the .NET Framework build to NET462 (4.6.1 is dropped; every supported Windows Server has 4.7.2+); the
-  # release assets carry a _Release suffix
-  WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.13.0/WinSW.NET462.exe_Release
-  WINSW_SHA256: e139f9c1dec5c87a0f51a01668b6cc819286c26b8d26c21c6a2ac128993496c6
-  # nginx.exe links OpenSSL statically (whole archive, for LuaJIT FFI) and BunkerWeb's own images ship OpenSSL 3.5, so the
-  # MSYS2 package is pinned to the 3.x series (MSYS2 moved to 4.1.0 in Nov 2026, DLLs are libssl-4-x64.dll then). The MSYS2
-  # archive keeps old versions. Change the file name and its SHA-256 together; tools-watch.py reports newer 3.x packages.
-  MSYS2_OPENSSL_PKG: mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst
-  MSYS2_OPENSSL_SHA256: 773e021ebad83f14b5c103db467411e8ff064663e1c7e7f730e2be72f4117064
+  # 2.13 renamed the .NET Framework build to NET462 (4.6.1 is dropped; every supported Windows Server has 4.7.2+). Up to 2.13 the
+  # release assets carried a _Release suffix (WinSW.NET462.exe_Release), from 2.14 they do not. The file is saved as WinSW.exe
+  # below, so the name only matters here. Change URL and SHA-256 together; tools-watch.py reports newer releases.
+  WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW.NET462.exe
+  WINSW_SHA256: 362b15af2f8914e56f79b47f464b3ed3b51e11c7aba13a3d33cb536e7e0cdb69
+  # OpenSSL is ALWAYS the version BunkerWeb's own images require (the `libssl3>=X.Y.Z-rN` pins in bunkerweb/src/*/Dockerfile), so the
+  # port runs the TLS library BunkerWeb is built and tested with. It is built from OpenSSL's official source tarball by
+  # windows/build/build-native.sh (MSYS2 does not offer that version: its archive stops at 3.5.4, its default is 4.x) and linked
+  # statically into nginx.exe; openssl.exe and libssl-3-x64.dll come from the same build.
+  # windows/build/check-openssl-pin.py (part of port-check.sh, so also the nightly upstream-watch) fails when this value differs
+  # from BunkerWeb's. Change the version and its SHA-256 together, see "OpenSSL: the version of BunkerWeb" in windows/README.md.
+  # tools-watch.py reads OPENSSL_VERSION and only reports newer patch releases of the same series, to be taken when BunkerWeb takes them.
+  OPENSSL_VERSION: "3.5.10"
+  OPENSSL_SHA256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 
 jobs:
   # ------------------------------------------------------------------------------------------ ModSecurity (MSVC)
@@ -199,7 +204,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: build/native
-          key: native-v${{ env.CACHE_VERSION }}-${{ steps.src.outputs.bunkerweb }}-${{ env.MSYS2_OPENSSL_SHA256 }}-${{ hashFiles('windows/build/apply-windows-port.py', 'windows/build/pathrewrite.py', 'windows/build/patchseries.py', 'windows/patches/**', 'windows/build/patch-modsecurity.py', 'windows/build/build-modsecurity.ps1', 'windows/build/build-native.sh', 'windows/overlay/src/**', '.github/actions/prepare-src/action.yml') }}
+          key: native-v${{ env.CACHE_VERSION }}-${{ steps.src.outputs.bunkerweb }}-${{ env.OPENSSL_SHA256 }}-${{ hashFiles('windows/build/apply-windows-port.py', 'windows/build/pathrewrite.py', 'windows/build/patchseries.py', 'windows/patches/**', 'windows/build/patch-modsecurity.py', 'windows/build/build-modsecurity.ps1', 'windows/build/build-native.sh', 'windows/overlay/src/**', '.github/actions/prepare-src/action.yml') }}
 
       - uses: actions/setup-python@v7
         if: steps.cache.outputs.cache-hit != 'true'
@@ -227,24 +232,15 @@ jobs:
             mingw-w64-ucrt-x86_64-tools-git
             mingw-w64-ucrt-x86_64-pcre2
             mingw-w64-ucrt-x86_64-zlib
-            mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-libgd
             mingw-w64-ucrt-x86_64-libmaxminddb
             mingw-w64-ucrt-x86_64-file
             mingw-w64-ucrt-x86_64-sqlite3
+            perl
 
-      # openssl above only pulls in its dependencies: the 3.x series is pinned (see the env block). pacman -U downgrades it.
-      - name: Pin OpenSSL to the 3.x series
-        if: steps.cache.outputs.cache-hit != 'true'
-        shell: msys2 {0}
-        run: |
-          curl -fsSL --retry 5 -o /tmp/openssl.pkg.tar.zst "https://repo.msys2.org/mingw/ucrt64/${{ env.MSYS2_OPENSSL_PKG }}"
-          echo "${{ env.MSYS2_OPENSSL_SHA256 }}  /tmp/openssl.pkg.tar.zst" | sha256sum -c -
-          pacman -U --noconfirm /tmp/openssl.pkg.tar.zst
-          pacman -Q mingw-w64-ucrt-x86_64-openssl
-          ls /ucrt64/bin/libssl-*.dll /ucrt64/bin/libcrypto-*.dll
-
-      - name: Build nginx, LuaJIT and Lua modules
+      # OpenSSL is not installed from MSYS2 on purpose (see OPENSSL_VERSION in the env block): build-native.sh builds the pinned
+      # version from source. OPENSSL_VERSION and OPENSSL_SHA256 reach it through the environment.
+      - name: Build OpenSSL, nginx, LuaJIT and Lua modules
         if: steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: bash windows/build/build-native.sh build/src build/modsecurity build/native
@@ -466,6 +462,10 @@ jobs:
           -Busybox build/tools/busybox.exe
           -WinSW build/tools/WinSW.exe
           -Out build/stage
+          -ReleaseVersion "${{ steps.version.outputs.version }}"
+          -PortRevision "${{ steps.version.outputs.revision }}"
+          -SourceUrl "${{ github.server_url }}/${{ github.repository }}"
+          -SourceTag "v${{ steps.version.outputs.version }}-win${{ steps.version.outputs.revision }}"
 
       - name: Build the installer (Inno Setup 6)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -647,6 +647,44 @@ jobs:
           if ($missing) { throw "busybox lacks applets: $($missing -join ', ')" }
           & $bb uname -m
 
+      - name: OpenSSL is the version BunkerWeb requires
+        run: |
+          # OPENSSL_VERSION (workflow env) is checked against BunkerWeb's Dockerfiles by windows/build/check-openssl-pin.py. This step
+          # proves the installed binaries are that build: openssl.exe, and the OpenSSL that is linked into nginx.exe.
+          $env:PATH = 'C:\bunkerweb\usr\sbin;C:\bunkerweb\usr\bin;' + $env:PATH   # the OpenSSL DLLs are in usr\sbin, openssl.exe in usr\bin
+          $want = [regex]::Escape($env:OPENSSL_VERSION)
+          $cli = (& 'C:\bunkerweb\usr\bin\openssl.exe' version -a 2>&1 | Out-String)
+          Write-Host $cli
+          if ($cli -notmatch "(?m)^OpenSSL $want ") { throw "openssl.exe is not OpenSSL $env:OPENSSL_VERSION" }
+          $ngx = (& 'C:\bunkerweb\usr\sbin\nginx.exe' -V 2>&1 | Out-String)
+          Write-Host $ngx
+          if ($ngx -notmatch "built with OpenSSL $want ") { throw "nginx.exe was not built with OpenSSL $env:OPENSSL_VERSION" }
+          if ($ngx -match 'running with OpenSSL') { throw 'nginx.exe runs with a different OpenSSL than it was built with' }
+          if (-not (Test-Path 'C:\bunkerweb\usr\ssl\openssl.cnf')) { throw 'C:\bunkerweb\usr\ssl\openssl.cnf is missing (OPENSSL_CONF of the services)' }
+
+      - name: Third-party licence texts are installed
+        run: |
+          # windows/build/collect-licenses.py put the licence text of every bundled component into the package (Apache-2.0 and the GPL ask redistributors to
+          # include them). This proves the installed tree has them and that the index (THIRD-PARTY-NOTICES.md) is not broken.
+          $lic = 'C:\bunkerweb\usr\share\licenses\bunkerweb'
+          $notice = Join-Path $lic 'THIRD-PARTY-NOTICES.md'
+          if (-not (Test-Path $notice)) { throw "$notice is missing" }
+          $text = Get-Content -Raw -Encoding utf8 $notice
+          foreach ($must in 'bunkerweb\LICENSE.md', 'native\OpenSSL\LICENSE.txt', 'vendored\nginx\LICENSE', 'vendored\luajit\COPYRIGHT', 'tools\busybox-w32', 'tools\WinSW', 'python\cpython\LICENSE.txt') {
+            if (-not (Test-Path (Join-Path $lic $must))) { throw "licence text missing in the installed package: $must" }
+          }
+          # every relative link of the index points at an installed file
+          $broken = @()
+          $links = [regex]::Matches($text, '\]\(((?!https?:)[^)#]+)\)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+          foreach ($link in $links) { if (-not (Test-Path -LiteralPath (Join-Path $lic ($link -replace '/', '\')))) { $broken += $link } }
+          if ($broken) { $broken | Select-Object -First 10 | ForEach-Object { Write-Host "  broken link: $_" }; throw "$($broken.Count) link(s) of THIRD-PARTY-NOTICES.md point at files that are not installed" }
+          $files = @(Get-ChildItem -Recurse -File $lic).Count
+          Write-Host "$($links.Count) links in the index, $files licence files installed"
+          if ($files -lt 150) { throw "only $files licence files are installed, expected far more (vendored components, MSYS2 packages, Python packages, UI libraries)" }
+          # what the notice has to name
+          foreach ($word in 'OpenSSL', 'ApexCharts', 'busybox-w32', 'WinSW', 'CPython', 'DB-IP', 'Source code') { if ($text -notmatch [regex]::Escape($word)) { throw "THIRD-PARTY-NOTICES.md does not mention $word" } }
+          if ($text -notmatch "OpenSSL[^|]*\|\s*$([regex]::Escape($env:OPENSSL_VERSION))") { throw "the notice does not list OpenSSL $env:OPENSSL_VERSION" }
+
       - name: Services are running and nginx is healthy
         run: |
           # Fail fast: the services have onfailure=restart (10/30/60 s), so a crash-looping service looks "fine" most of the time
@@ -740,6 +778,155 @@ jobs:
           Write-Host "HTTP $code"
           if ($code -eq '200') { throw 'The default server answered an unknown host with 200' }
           if ($code -eq '000') { throw 'No answer from the default server' }
+
+      - name: OpenSSL works (CLI, certificates, config generator probe, TLS handshakes with nginx.exe)
+        run: |
+          # The previous step proves WHICH OpenSSL is installed; this one proves it WORKS, in the ways BunkerWeb depends on:
+          #   1. openssl.exe loads its config and provider and does the operations of the jobs (self-signed and default-server certificates,
+          #      key/certificate matching, the mTLS job's crl2pkcs7/pkcs7, chain verification),
+          #   2. the DLL the config generator binds for its ssl_ecdh_curve probe (patch templator-load-the-shipped-libssl-...) works,
+          #   3. the certificate the scheduler's default-server-cert job generated with it is valid,
+          #   4. nginx.exe (OpenSSL linked in statically) completes real TLS 1.3 and TLS 1.2 handshakes and proxies through them.
+          $openssl = 'C:\bunkerweb\usr\bin\openssl.exe'
+          # what the services and bwcli set: openssl.exe is in usr\bin, the OpenSSL DLLs are in usr\sbin (this step's PATH predates the installer)
+          $env:PATH = 'C:\bunkerweb\usr\sbin;C:\bunkerweb\usr\bin;' + $env:PATH
+          $env:OPENSSL_CONF = 'C:\bunkerweb\usr\ssl\openssl.cnf'
+          $work = Join-Path $env:RUNNER_TEMP 'openssl-smoke'
+          Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $work | Out-Null
+
+          # Runs openssl.exe with a hard timeout (s_client -quiet/-brief implies -ign_eof and would wait on stdin forever).
+          function Invoke-OpenSSL([string[]] $OpenSSLArgs, [string] $StdIn = '', [int] $TimeoutSec = 30) {
+            $psi = [System.Diagnostics.ProcessStartInfo]::new($openssl)
+            foreach ($a in $OpenSSLArgs) { $psi.ArgumentList.Add($a) }
+            $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $psi.UseShellExecute = $false
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $stdout = $p.StandardOutput.ReadToEndAsync(); $stderr = $p.StandardError.ReadToEndAsync()
+            $p.StandardInput.Write($StdIn); $p.StandardInput.Close()
+            if (-not $p.WaitForExit($TimeoutSec * 1000)) { $p.Kill($true); throw "openssl $($OpenSSLArgs -join ' ') did not finish within $TimeoutSec s" }
+            $p.WaitForExit()
+            [pscustomobject]@{ Code = $p.ExitCode; Out = $stdout.Result; Err = $stderr.Result; Text = ($stdout.Result + $stderr.Result) }
+          }
+          function Assert-OpenSSL([string[]] $OpenSSLArgs, [string] $What) {
+            $r = Invoke-OpenSSL $OpenSSLArgs
+            if ($r.Code -ne 0) { Write-Host $r.Text; throw "openssl $What failed (exit code $($r.Code))" }
+            Write-Host "ok: $What"
+            $r
+          }
+
+          # 1. config + provider + algorithms
+          $r = Assert-OpenSSL @('list', '-providers') 'list -providers'
+          if ($r.Text -notmatch 'status: active') { Write-Host $r.Text; throw 'the default provider is not active' }
+          if ($r.Text -match '(?i)error|unable to|could not') { Write-Host $r.Text; throw 'openssl.exe reports a problem while loading its configuration' }
+          $r = Assert-OpenSSL @('rand', '-hex', '16') 'rand -hex 16'
+          if ($r.Out.Trim() -notmatch '^[0-9a-f]{32}$') { throw "rand -hex 16 returned '$($r.Out.Trim())'" }
+          [System.IO.File]::WriteAllBytes((Join-Path $work 'abc.bin'), [System.Text.Encoding]::ASCII.GetBytes('abc'))
+          $r = Assert-OpenSSL @('dgst', '-sha256', '-r', (Join-Path $work 'abc.bin')) 'dgst -sha256'
+          if ($r.Out -notmatch '^ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad ') { throw "SHA-256('abc') is wrong: $($r.Out)" }
+          Set-Content -NoNewline -Encoding ascii (Join-Path $work 'plain.txt') 'bunkerweb-windows'
+          Assert-OpenSSL @('enc', '-aes-256-cbc', '-pbkdf2', '-pass', 'pass:smoke', '-in', (Join-Path $work 'plain.txt'), '-out', (Join-Path $work 'plain.enc')) 'enc aes-256-cbc (encrypt)' | Out-Null
+          $r = Assert-OpenSSL @('enc', '-d', '-aes-256-cbc', '-pbkdf2', '-pass', 'pass:smoke', '-in', (Join-Path $work 'plain.enc')) 'enc aes-256-cbc (decrypt)'
+          if ($r.Out -ne 'bunkerweb-windows') { throw 'AES round trip returned different data' }
+
+          # 2. the self-signed certificates of the jobs (EC secp384r1 and RSA), and the pair check of default-server-cert.py
+          foreach ($kind in @(@('ec', 'ec_paramgen_curve:secp384r1'), @('rsa', 'rsa_keygen_bits:2048'))) {
+            $algo, $opt = $kind
+            $key = Join-Path $work "$algo.key"; $crt = Join-Path $work "$algo.pem"
+            $newkey = if ($algo -eq 'rsa') { 'rsa:2048' } else { 'ec' }
+            $reqArgs = @('req', '-x509', '-nodes', '-newkey', $newkey, '-keyout', $key, '-out', $crt, '-days', '2', '-subj', "/CN=$algo.smoke.test")
+            if ($algo -eq 'ec') { $reqArgs += @('-pkeyopt', $opt) }
+            Assert-OpenSSL $reqArgs "req -x509 ($algo)" | Out-Null
+            $r = Assert-OpenSSL @('x509', '-noout', '-subject', '-checkend', '3600', '-in', $crt) "x509 -checkend ($algo)"
+            if ($r.Out -notmatch "CN\s*=\s*$algo\.smoke\.test") { throw "unexpected subject: $($r.Out)" }
+            $certPub = (Assert-OpenSSL @('x509', '-noout', '-pubkey', '-in', $crt) "x509 -pubkey ($algo)").Out
+            $keyPub = (Assert-OpenSSL @('pkey', '-pubout', '-in', $key) "pkey -pubout ($algo)").Out
+            if (-not $certPub -or $certPub -ne $keyPub) { throw "the $algo certificate and its key do not match" }
+          }
+
+          # 3. what the mTLS job runs on the client CA bundle (crl2pkcs7 | pkcs7 -print_certs), and a CA-signed chain
+          $caKey = Join-Path $work 'ca.key'; $caCrt = Join-Path $work 'ca.pem'
+          Assert-OpenSSL @('req', '-x509', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-keyout', $caKey, '-out', $caCrt, '-days', '2', '-subj', '/CN=smoke-ca') 'req -x509 (CA, basicConstraints from the default v3_ca section)' | Out-Null
+          Assert-OpenSSL @('crl2pkcs7', '-nocrl', '-certfile', $caCrt, '-out', (Join-Path $work 'ca.p7')) 'crl2pkcs7 -nocrl' | Out-Null
+          $r = Assert-OpenSSL @('pkcs7', '-print_certs', '-in', (Join-Path $work 'ca.p7')) 'pkcs7 -print_certs'
+          if ($r.Out -notmatch 'smoke-ca') { throw 'pkcs7 -print_certs did not list the CA' }
+          $leafKey = Join-Path $work 'leaf.key'; $leafCsr = Join-Path $work 'leaf.csr'; $leafCrt = Join-Path $work 'leaf.pem'
+          Assert-OpenSSL @('req', '-new', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-keyout', $leafKey, '-out', $leafCsr, '-subj', '/CN=smoke-client') 'req -new (client)' | Out-Null
+          Assert-OpenSSL @('x509', '-req', '-in', $leafCsr, '-CA', $caCrt, '-CAkey', $caKey, '-CAcreateserial', '-out', $leafCrt, '-days', '1') 'x509 -req (sign the client certificate)' | Out-Null
+          $r = Assert-OpenSSL @('verify', '-CAfile', $caCrt, $leafCrt) 'verify the chain'
+          if ($r.Out -notmatch ': OK') { throw "chain verification: $($r.Text)" }
+
+          # 4. the libssl DLL the config generator binds (Templator._set1_groups_list_probe), with the Python that runs the generator
+          $probe = @'
+          import ctypes
+          lib = ctypes.CDLL(r'C:\bunkerweb\usr\sbin\libssl-3-x64.dll', winmode=8)
+          lib.TLS_server_method.restype = ctypes.c_void_p
+          lib.SSL_CTX_new.restype = ctypes.c_void_p
+          lib.SSL_CTX_new.argtypes = [ctypes.c_void_p]
+          lib.SSL_CTX_ctrl.restype = ctypes.c_long
+          lib.SSL_CTX_ctrl.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long, ctypes.c_char_p]
+          ctx = lib.SSL_CTX_new(lib.TLS_server_method())
+          assert ctx, 'SSL_CTX_new failed'
+          assert lib.SSL_CTX_ctrl(ctx, 92, 0, b'prime256v1') == 1, 'a real group was refused'
+          assert lib.SSL_CTX_ctrl(ctx, 92, 0, b'bunkerweb-not-a-real-group') != 1, 'a bogus group was accepted'
+          print('libssl probe ok')
+          '@
+          $probeFile = Join-Path $work 'probe.py'
+          ($probe -split "`r?`n" | ForEach-Object { $_.TrimStart() }) -join "`n" | Set-Content -Encoding ascii $probeFile
+          $out = & 'C:\bunkerweb\usr\share\bunkerweb\python\python.exe' $probeFile 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch 'libssl probe ok') { throw 'the shipped libssl-3-x64.dll does not work for the ssl_ecdh_curve probe' }
+          $log = 'C:\bunkerweb\var\log\bunkerweb\scheduler.log'
+          if (Test-Path $log) {
+            $bad = Select-String -Path $log -Pattern 'could not bind libssl', 'set1_groups_list smoke test failed', 'faithful set1_groups_list probe unavailable'
+            if ($bad) { $bad | Select-Object -First 5 | ForEach-Object { Write-Host $_.Line }; throw 'the config generator could not use libssl for the ssl_ecdh_curve probe' }
+          }
+
+          # 5. the certificate that the scheduler's default-server-cert job made with this openssl.exe
+          $cert = 'C:\bunkerweb\var\cache\bunkerweb\misc\default-server-cert.pem'
+          $keyf = 'C:\bunkerweb\var\cache\bunkerweb\misc\default-server-cert.key'
+          $deadline = (Get-Date).AddMinutes(3)
+          while (-not ((Test-Path $cert) -and (Test-Path $keyf)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+          if (-not ((Test-Path $cert) -and (Test-Path $keyf))) { throw 'the default-server-cert job did not produce a certificate and key within 3 minutes' }
+          $r = Assert-OpenSSL @('x509', '-noout', '-subject', '-dates', '-checkend', '3600', '-in', $cert) 'x509 on the default server certificate'
+          Write-Host $r.Out
+          $a = (Assert-OpenSSL @('x509', '-noout', '-pubkey', '-in', $cert) 'default cert public key').Out
+          $b = (Assert-OpenSSL @('pkey', '-pubout', '-in', $keyf) 'default key public key').Out
+          if (-not $a -or $a -ne $b) { throw 'the default server certificate and its private key do not match' }
+
+          # 6. real TLS handshakes with nginx.exe (the OpenSSL linked into it), TLS 1.3 and 1.2, with SNI of the site
+          $connect = "127.0.0.1:$env:BW_HTTPS_PORT"
+          foreach ($proto in @(@('-tls1_3', 'TLSv1.3'), @('-tls1_2', 'TLSv1.2'))) {
+            $flag, $expect = $proto
+            $hs = $null
+            $deadline = (Get-Date).AddMinutes(2)
+            do {
+              $hs = Invoke-OpenSSL @('s_client', '-connect', $connect, '-servername', $env:SITE, $flag, '-brief', '-no_ign_eof') "`n" 30
+              if ($hs.Text -match "Protocol version: $expect") { break }
+              Start-Sleep -Seconds 5
+            } while ((Get-Date) -lt $deadline)
+            Write-Host $hs.Text
+            if ($hs.Text -notmatch "Protocol version: $expect") { throw "no $expect handshake with nginx.exe on $connect" }
+            if ($hs.Text -notmatch 'Ciphersuite: \S+') { throw "the $expect handshake reported no cipher suite" }
+            Write-Host "ok: $expect handshake"
+          }
+          # the site over TLS (SNI + Host), through nginx.exe to the backend
+          $ok = $false
+          $deadline = (Get-Date).AddMinutes(2)
+          do {
+            $body = & curl.exe -s -k -m 15 -A $env:UA --resolve "$($env:SITE):$($env:BW_HTTPS_PORT):127.0.0.1" "https://$($env:SITE):$($env:BW_HTTPS_PORT)/"
+            if ("$body" -like "*$env:MARKER*") { $ok = $true; break }
+            Write-Host "HTTPS answer (curl exit $LASTEXITCODE): $("$body".Substring(0, [Math]::Min(120, "$body".Length)))"
+            Start-Sleep -Seconds 5
+          } while ((Get-Date) -lt $deadline)
+          if (-not $ok) { throw "The site did not answer over HTTPS on port $env:BW_HTTPS_PORT" }
+          Write-Host 'ok: the proxied site answers over TLS'
+          $errlog = 'C:\bunkerweb\var\log\bunkerweb\error.log'
+          if (Test-Path $errlog) {
+            $tls = Select-String -Path $errlog -Pattern 'SSL_CTX_|ssl_ecdh_curve|SSL_do_handshake\(\) failed.*(no shared cipher|unsupported protocol|internal error)|ENGINE_|OPENSSL_Uplink'
+            if ($tls) { $tls | Select-Object -First 10 | ForEach-Object { Write-Host $_.Line }; throw 'nginx.exe logged TLS/OpenSSL errors' }
+          }
+          Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 
       - name: bwctl status / test / reload / reload-scheduler
         run: |

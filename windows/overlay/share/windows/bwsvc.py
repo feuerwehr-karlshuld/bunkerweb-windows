@@ -47,7 +47,7 @@ SCHEDULER_RELOAD_EVENT = "Global\\bunkerweb_scheduler_reload"
 
 VARIABLES_ENV_DEFAULT = """# BunkerWeb for Windows - global configuration (configuration as code)
 SERVER_NAME=
-DNS_RESOLVERS=9.9.9.9 149.112.112.112 8.8.8.8 8.8.4.4
+DNS_RESOLVERS=86.54.11.100 86.54.11.200 1.1.1.1 1.0.0.1
 # ports (restart the services after a change: bwctl restart; adapt the firewall rule: bwctl firewall)
 HTTP_PORT=80
 HTTPS_PORT=443
@@ -103,7 +103,7 @@ LOG_TYPES=file
 
 TMP_ENV_DEFAULTS = {
     "USE_IPV6": "no",
-    "DNS_RESOLVERS": "9.9.9.9 149.112.112.112 8.8.8.8 8.8.4.4",
+    "DNS_RESOLVERS": "86.54.11.100 86.54.11.200 1.1.1.1 1.0.0.1",  # DNS4EU, Cloudflare (as the Linux packages since 1.6.19)
     "API_LISTEN_HTTP": "yes",
     "API_LISTEN_HTTPS": "no",
     "API_HTTP_PORT": "5000",

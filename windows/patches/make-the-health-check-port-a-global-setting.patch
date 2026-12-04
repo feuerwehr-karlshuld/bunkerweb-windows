@@ -25,10 +25,10 @@ index fe04cfe..0c3e534 100644
  	# healthcheck endpoint
  	location ~ ^/healthz$ {
 diff --git a/common/settings.json b/common/settings.json
-index 8fe4c19..7c15cb2 100644
+index c9f43a3..c9155f8 100644
 --- a/common/settings.json
 +++ b/common/settings.json
-@@ -244,6 +244,15 @@
+@@ -253,6 +253,15 @@
      "regex": "^\\d+$",
      "type": "number"
    },

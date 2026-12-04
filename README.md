@@ -7,8 +7,9 @@ sources, and this README is the operator guide for installing and running it.
 | Item | Version used in this guide |
 |---|---|
 | Host OS | Windows Server 2019 / 2022 / 2025, x64, Desktop Experience or Core |
-| BunkerWeb | 1.6.19-rc1 (an upstream release candidate), built natively for Windows by this repository (`windows/`, GitHub Actions) |
+| BunkerWeb | 1.6.19, built natively for Windows by this repository (`windows/`, GitHub Actions) |
 | Runtime | nginx with OpenResty modules, LuaJIT, ModSecurity v3 + OWASP CRS, CPython 3.14, all bundled |
+| TLS library | OpenSSL 3.5 (LTS), always the version BunkerWeb's own images require; linked into `nginx.exe`, `openssl.exe` is bundled |
 | Services | Four Windows services (WinSW), no containers, no VMs, no WSL |
 | Certificates | Let's Encrypt, **HTTP-01** challenge (DNS records are maintained by hand) |
 | Configuration | Configuration as code (`variables.env` in git); the web UI is optional |
@@ -79,7 +80,7 @@ older nginx + win-acme setup that this replaces (section 4).
 Milestones, in order:
 
 1. **Green CI pipeline**: every job (modsecurity, native, python, package, smoke-test) passes on `windows-2022`.
-2. **First release** `v<version>-win1`, published automatically once the smoke test passes (a failing smoke test only produces the draft `v<version>-win1-RC`). For regular releases (e.g. `1.6.18`) that is `v1.6.18-win1`; with the submodule on the release candidate `1.6.19-rc1` that is `v1.6.19-rc1-win1`, published as a GitHub *pre-release*.
+2. **First release** `v<version>-win1`, published automatically once the smoke test passes (a failing smoke test only produces the draft `v<version>-win1-RC`). For regular releases (e.g. `1.6.19`) that is `v1.6.19-win1`; with the submodule on a release candidate such as `1.6.19-rc1` that would be `v1.6.19-rc1-win1`, published as a GitHub *pre-release*.
 3. **Trial on a non-critical server**: install, Let's Encrypt *staging* end to end, a few real backends, reboot and upgrade tests.
 4. **Production cutover** following [section 4](#4-migrating-from-the-existing-nginx--win-acme-setup), with rollback ready.
 5. **Routine upgrades** to new BunkerWeb releases ([section 11.5](#115-upgrading-bunkerweb)).
@@ -704,7 +705,7 @@ app.example.de_REVERSE_PROXY_HOST=http://127.0.0.1:83
 
 - HTTPS backends with self-signed certificates work, because the upstream certificate isn't verified by default. Set SNI as in 6.3.
 - Backends given by hostname are resolved through `DNS_RESOLVERS`. Point it at your internal DNS server. If you omit it, the port's default
-  is `9.9.9.9 149.112.112.112 8.8.8.8 8.8.4.4` (upstream's `127.0.0.11` is Docker's embedded DNS and does not exist on Windows); public
+  is `86.54.11.100 86.54.11.200 1.1.1.1 1.0.0.1` (DNS4EU and Cloudflare, as in the Linux packages since 1.6.19; upstream's `127.0.0.11` is Docker's embedded DNS and does not exist on Windows); public
   resolvers cannot resolve internal names.
 
 ### 7.3 Test every backend from the BunkerWeb server first
@@ -1145,11 +1146,26 @@ are one-way.
   Community Standard list) and the scheduler log says so. Remove the old id from `variables.env` to silence the warning.
   Everything else is internal (scheduler push handling, easy-mode form handling in the UI, a version-stamp migration).
 
-**Notes for 1.6.18 → 1.6.19-rc1** (from the upstream changes, the ones relevant here):
+**Notes for 1.6.18 → 1.6.19** (from the upstream changelog, the ones relevant here):
 
-- Upstream release candidate (`v1.6.19-rc1-win1`, published as a pre-release).
-- Bundled nginx updated to 1.30.8.
-- ModSecurity global CRS (`USE_MODSECURITY_GLOBAL_CRS=yes`): large host lists in `antibot`, `ip-host` and `ui` rules are now split across marker rules so they stay below libModSecurity's 64 KiB PCRE2 regex size limit.
+- Bundled nginx updated to 1.30.8; libinjection 4.0.3.
+- **`DNS_RESOLVERS` default changed upstream** from Quad9/Google to DNS4EU and Cloudflare (`86.54.11.100 86.54.11.200 1.1.1.1 1.0.0.1`), and so did the
+  port's default and the `variables.env` template of new installs. An existing `variables.env` is never rewritten: keep your value or
+  change it yourself. The `DNS_RESOLVERS` and `API_WHITELIST_IP` validators no longer refuse a value that contains an earlier entry as a substring.
+- New `DNS_FAILURE_CACHE_TIME` (default `60` s): a failed DNS lookup (timeout, SERVFAIL, REFUSED) is remembered briefly instead of being sent
+  again, and a failed forward lookup no longer ends up in the verdict cache. `DATASTORE_LRU_SIZE` now defaults to `10k`.
+- mTLS (`MTLS_VERIFY_CLIENT`): the plugin now runs early in the access phase (`PLUGINS_ORDER_ACCESS` starts with `ssl mtls whitelist ...`), so a
+  whitelist no longer lets a client without a valid certificate through, plain HTTP is covered by the new `MTLS_HTTP_POLICY` (default `redirect`),
+  `MTLS_COUNT_BAD_BEHAVIOR` (default `no`) keeps certificate failures out of Bad Behavior, and the `client-cert` job logs expiring or
+  expired CA certificates and CRLs. A changed CA bundle or CRL drops the cached TLS sessions once.
+- Antibot: self-hosted ALTCHA challenges (`ANTIBOT_ALTCHA_*`, needs a verifier you run yourself).
+- Access log: the default `LOG_FORMAT` prints the authenticated user through `$bw_log_user` (authbasic and PRO login plugins) instead of `$remote_user`.
+  A `LOG_FORMAT` you set yourself is used as written.
+- Web UI/API: secret settings are masked for users without write permission, API ACL bootstrap entries set to `false` revoke the permission,
+  `BISCUIT_PUBLIC_KEY`/`BISCUIT_PRIVATE_KEY` from the environment replace stored key files, and an unusable instance API port marks the instance down
+  instead of stopping the scheduler.
+- Let's Encrypt (HTTP-01): the hooks that certbot runs are started with the scheduler's own interpreter (upstream's fix, adapted for Windows).
+- ModSecurity global CRS (`USE_MODSECURITY_GLOBAL_CRS=yes`): large host lists in `antibot`, `ip-host` and `ui` rules are split across marker rules to stay below libModSecurity's 64 KiB PCRE2 regex size limit, and the rest of phase 1 is skipped for whitelisted clients.
 - Internal/database fixes: local `/custom_configs` self-pushes skip unchanged entries instead of re-swapping them, and PRO plugin settings in the database survive scheduler restarts before PRO files are on disk.
 
 ### 11.6 Uninstalling
@@ -1213,7 +1229,7 @@ away from 80/443 works the same way, but remember the router forward and `bwctl 
 | Redirect loop / mixed content | App doesn't trust `X-Forwarded-Proto` | Configure the trusted proxy and public URL in the app (7.4) |
 | Let's Encrypt fails: timeout / connection | Port 80 not forwarded or blocked, geo-block, AAAA | 8.2 / 8.4; test from outside |
 | Certbot log: `Fetching http://<host>/.well-known/acme-challenge/...: Timeout during connect (likely firewall problem)` and **no request at all** in `access.log` | The challenge never reached nginx: public port 80 is not forwarded to the server (or an upstream firewall drops it). Nothing to fix in BunkerWeb | Forward public 80 to `HTTP_PORT`; test `http://<host>/` from outside (mobile network); `bwctl firewall` for the Windows rule. `EMAIL_LETS_ENCRYPT` must be set too |
-| Scheduler log: DNSBL lookups to `*.spamhaus.org` time out / are refused | Spamhaus does not answer queries that come from public resolvers (`DNS_RESOLVERS` defaults to Quad9/Google) | Remove `xbl.spamhaus.org`/`sbl.spamhaus.org` from `DNSBL_LIST`, or point `DNS_RESOLVERS` at your own recursive resolver |
+| Scheduler log: DNSBL lookups to `*.spamhaus.org` time out / are refused | Spamhaus does not answer queries that come from public resolvers (`DNS_RESOLVERS` defaults to DNS4EU/Cloudflare) | Remove `xbl.spamhaus.org`/`sbl.spamhaus.org` from `DNSBL_LIST`, or point `DNS_RESOLVERS` at your own recursive resolver |
 | Several `nginx.exe` processes after the first start | Older builds left `WORKER_PROCESSES=auto` in the temporary start config | Fixed in newer builds (temporary config uses 1); set `WORKER_PROCESSES=1` in `variables.env` |
 | A web app or mobile app (WebView, other origin) works behind plain nginx but not behind BunkerWeb; `error.log` has `[ACCESS] cors returned status 204 : preflight request` | `USE_CORS=yes` makes BunkerWeb answer every `OPTIONS` preflight itself with the default `CORS_ALLOW_HEADERS` (no `Authorization`) and `CORS_ALLOW_METHODS=GET, POST, OPTIONS`; the backend never sees the preflight | If the backend handles CORS itself, set `<server>_USE_CORS=no`. Otherwise set `CORS_ALLOW_HEADERS`, `CORS_ALLOW_METHODS` (PUT, PATCH, DELETE ...), `CORS_ALLOW_ORIGIN`, `CORS_ALLOW_CREDENTIALS` to what the app needs |
 | WebSockets or streaming responses drop after exactly 60 s and the client reconnects | The reverse-proxy rule has `proxy_read_timeout`/`proxy_send_timeout` 60 s (`REVERSE_PROXY_READ_TIMEOUT`/`_SEND_TIMEOUT`) | Add a dedicated rule for the socket path (`REVERSE_PROXY_URL_n=/live`, `REVERSE_PROXY_WS_n=yes`, `REVERSE_PROXY_READ_TIMEOUT_n=600s`, `..._SEND_TIMEOUT_n=600s`) |
@@ -1260,6 +1276,15 @@ not at bunkerity/bunkerweb.
 **Licence:** BunkerWeb is licensed under the AGPLv3. This port and its installer are a modified version under the same licence.
 The complete corresponding source is this repository (including `windows/` and the `bunkerweb` submodule commit) at the tag
 the installer was built from. Keep the repository public, or otherwise provide the source, if you distribute the installer.
+
+**Third-party licences:** the installer contains many other projects under their own licences, and ships every licence text in
+`C:\bunkerweb\usr\share\licenses\bunkerweb\` (start with `THIRD-PARTY-NOTICES.md`). Three things in it are worth knowing:
+
+- The web UI's charts library **ApexCharts** (part of upstream BunkerWeb) is **not open source any more**: it is free only for
+  organisations with less than US$2 million annual revenue, otherwise a paid or OEM licence is required. Check that yours qualifies
+  if you use the web UI; the API, scheduler and nginx do not use it.
+- **busybox-w32** is GPLv2; the notice names the source of the exact binary.
+- The bundled IP geolocation databases are *IP Geolocation by DB-IP* (CC BY 4.0).
 
 ---
 

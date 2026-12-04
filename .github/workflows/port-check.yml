@@ -1,12 +1,14 @@
 # Fast checks of the Windows port (about a minute, ubuntu, no build): does the port still apply to BunkerWeb and leave
 # valid files behind? What the real pipeline (bunkerweb-windows.yml) finds after 30+ minutes on Windows, this finds first.
 #
-#   check            every push / pull request: unit tests, patch series lint, apply the port to the pinned submodule,
+#   check            every push / pull request: unit tests, OpenSSL version = the one BunkerWeb requires, licence texts of the shipped
+#                    components, patch series lint,
+#                    apply the port to the pinned submodule,
 #                    syntax checks of every changed file, hazard scan against windows/build/hazards.baseline.txt
 #   upstream-watch   nightly and on demand: the same against the newest BunkerWeb release (or `upstream_ref`) without
 #                    touching the pinned submodule in the repository; opens/updates an issue when it no longer applies
 #   tools-watch      nightly and on demand: do the tools and GitHub Actions this repository pins itself (WinSW, busybox-w32,
-#                    waitress, the MSYS2 OpenSSL 3.x package, every `uses:`) have a newer release? Keeps one issue (label tooling-update) up to date and
+#                    waitress, patch releases of the pinned OpenSSL series, every `uses:`) have a newer release? Keeps one issue (label tooling-update) up to date and
 #                    closes it when nothing is left; updates you declined go into windows/build/tools-watch.ignore
 #
 # Nothing here proves the port *runs*: that is still the smoke test of the main pipeline.

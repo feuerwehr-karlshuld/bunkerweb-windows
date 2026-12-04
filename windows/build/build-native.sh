@@ -2,6 +2,8 @@
 # BunkerWeb for Windows - native build (MSYS2 UCRT64 shell, GCC + UCRT)
 #
 # Builds from the *patched copy* of bunkerweb/src (see apply-windows-port.py):
+#   * OpenSSL, from the official source tarball, in the version BunkerWeb's own images require (OPENSSL_VERSION/OPENSSL_SHA256
+#     from the workflow env, checked against BunkerWeb by check-openssl-pin.py): static libs for nginx.exe, openssl.exe, DLLs
 #   * LuaJIT (lua51.dll)
 #   * nginx.exe with every module BunkerWeb loads dynamically on Linux linked in statically:
 #     ngx_devel_kit, lua-nginx-module, stream-lua-nginx-module, lua-upstream-nginx-module,
@@ -12,12 +14,14 @@
 #
 # Usage: build-native.sh <patched-src> <modsecurity-dir> <out-dir>
 #   <modsecurity-dir> contains libModSecurity.dll (output of build-modsecurity.ps1)
+#   Environment: OPENSSL_VERSION, OPENSSL_SHA256 (set by the workflow, required)
 #
 # Output layout (<out-dir>):
 #   sbin/        nginx.exe, lua51.dll, all runtime DLLs (incl. libModSecurity + MSVC CRT)
 #   bin/         openssl.exe, sqlite3.exe (+ DLLs they need are in sbin, both dirs are in PATH)
 #   deps/lib/    libmaxminddb.so, lua/ (Lua modules, cjson.so, gd.so, libz.so)
 #   ssl/         openssl.cnf
+#   licenses/    components.tsv + licence texts of OpenSSL, the MSYS2 packages and libModSecurity's dependencies (collect-licenses.py)
 #   misc/        magic.mgc
 #   nginx-conf/  mime.types
 #   BUILDINFO    versions
@@ -50,16 +54,71 @@ endgroup() { echo "::endgroup::"; }
 [ -f "$SRC/WINDOWS_PORT" ] || { echo "$SRC is not a patched copy (run apply-windows-port.py first)" >&2; exit 1; }
 [ -f "$MODSEC/libModSecurity.dll" ] || { echo "libModSecurity.dll not found in $MODSEC" >&2; exit 1; }
 
-# ------------------------------------------------------------------------------------- OpenSSL major
-group "OpenSSL version"
-# The workflow pins the MSYS2 package to the 3.x series (libssl-3-x64.dll, which the globs below and the Templator patch expect).
-# MSYS2's default moved to OpenSSL 4 (libssl-4-x64.dll), which nobody has run BunkerWeb on: fail early with a clear message.
-OPENSSL_VERSION_LINE="$("$PREFIX_UCRT/bin/openssl.exe" version | tr -d '\r')"
+# ------------------------------------------------------------------------------------- OpenSSL (BunkerWeb's version, from source)
+: "${OPENSSL_VERSION:?OPENSSL_VERSION is not set (it comes from the workflow env)}"
+: "${OPENSSL_SHA256:?OPENSSL_SHA256 is not set (it comes from the workflow env)}"
+group "OpenSSL $OPENSSL_VERSION (built from source)"
+# The port runs the OpenSSL that BunkerWeb's images are built with (their Dockerfiles require libssl3>=X.Y.Z, the pin in the
+# workflow follows it, windows/build/check-openssl-pin.py enforces that). MSYS2 cannot supply it: its archive stops at 3.5.4 and its
+# default is 4.x, so the official tarball is built here with MSYS2's UCRT64 GCC (OpenSSL's NOTES-WINDOWS.md, "Native builds using MinGW").
+#
+# The result lives in a private directory and is picked explicitly (include path, library files, DLLs): nothing may be taken from
+# $PREFIX_UCRT, which can contain another OpenSSL as a dependency of some package. The checks at the end of the script prove it.
+#
+# --prefix/--openssldir are POSIX style on purpose: Configure decides with file_name_is_absolute() whether --openssldir is relative to
+# the prefix, and a drive letter (C:/...) counts as relative. OPENSSLDIR therefore becomes /bunkerweb/usr/ssl, a rooted path that
+# Windows resolves against the drive of the working directory (C:, see AGENTS.md rule 5), and it is where the installer puts
+# openssl.cnf (the services also set OPENSSL_CONF explicitly). --libdir=lib because the mingw64 target defaults to lib64.
+case "$OPENSSL_VERSION" in
+	3.[0-9]*.[0-9]*) ;;
+	*)
+		echo "BunkerWeb requires OpenSSL $OPENSSL_VERSION, but this port is built for the OpenSSL 3 series (libssl-3*.dll globs below, the Templator patch)." >&2
+		echo "Adapt the build to the new major (see 'OpenSSL: the version of BunkerWeb' in windows/README.md) before changing OPENSSL_VERSION." >&2
+		exit 1
+		;;
+esac
+OSSL_TARBALL="$WORK/openssl-$OPENSSL_VERSION.tar.gz"
+OSSL_SRC="$WORK/openssl-src"
+OSSL_STAGE="$WORK/openssl-stage"
+OSSL_FETCHED=""
+for url in \
+	"https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" \
+	"https://www.openssl.org/source/openssl-$OPENSSL_VERSION.tar.gz"; do
+	rm -f "$OSSL_TARBALL"
+	if curl -fsSL --retry 5 --retry-delay 5 -o "$OSSL_TARBALL" "$url" && echo "$OPENSSL_SHA256  $OSSL_TARBALL" | sha256sum -c -; then
+		OSSL_FETCHED="$url"
+		break
+	fi
+	echo "download or checksum of $url failed" >&2
+done
+[ -n "$OSSL_FETCHED" ] || { echo "could not get openssl-$OPENSSL_VERSION.tar.gz with the SHA-256 $OPENSSL_SHA256" >&2; exit 1; }
+echo "OpenSSL $OPENSSL_VERSION from $OSSL_FETCHED"
+rm -rf "$OSSL_SRC" "$OSSL_STAGE"
+mkdir -p "$OSSL_SRC" "$OSSL_STAGE"
+tar xzf "$OSSL_TARBALL" -C "$OSSL_SRC" --strip-components=1
+(
+	cd "$OSSL_SRC"
+	# shared + static: nginx.exe links the static archives, openssl.exe and the config generator's libssl probe use the DLLs.
+	# Default features, as upstream's packages (no no-legacy/no-engine): the engine and legacy modules are built but not shipped.
+	perl Configure mingw64 shared no-tests no-docs --prefix=/bunkerweb/usr --libdir=lib --openssldir=ssl
+	make -j"$NPROC" build_sw
+	make install_sw install_ssldirs DESTDIR="$OSSL_STAGE"
+)
+OSSL="$OSSL_STAGE/bunkerweb/usr"
+OSSL_INC="$(cygpath -m "$OSSL/include")"
+OSSL_LIB="$(cygpath -m "$OSSL/lib")"
+OSSL_BIN="$OSSL/bin"
+for file in "$OSSL/include/openssl/ssl.h" "$OSSL/lib/libssl.a" "$OSSL/lib/libcrypto.a" "$OSSL_BIN/openssl.exe" \
+	"$OSSL_BIN/libssl-3-x64.dll" "$OSSL_BIN/libcrypto-3-x64.dll" "$OSSL/ssl/openssl.cnf"; do
+	[ -f "$file" ] || { echo "the OpenSSL build did not produce $file" >&2; find "$OSSL_STAGE" -type f | head -50 >&2; exit 1; }
+done
+OPENSSL_VERSION_LINE="$("$OSSL_BIN/openssl.exe" version | tr -d '\r')"
 echo "$OPENSSL_VERSION_LINE"
 case "$OPENSSL_VERSION_LINE" in
-	"OpenSSL 3."*) ;;
-	*) echo "expected OpenSSL 3.x from MSYS2 (the workflow pins mingw-w64-ucrt-x86_64-openssl), got: $OPENSSL_VERSION_LINE" >&2; exit 1 ;;
+	"OpenSSL $OPENSSL_VERSION "*) ;;
+	*) echo "built openssl.exe reports '$OPENSSL_VERSION_LINE', expected OpenSSL $OPENSSL_VERSION" >&2; exit 1 ;;
 esac
+"$OSSL_BIN/openssl.exe" version -d | tr -d '\r'
 endgroup
 
 # ------------------------------------------------------------------------------------- LuaJIT
@@ -173,9 +232,15 @@ export ZSTD_LIB="$D/zstd/lib"
 # Paths compiled into nginx.exe are rooted at C:/bunkerweb (the single installation root). BunkerWeb's
 # generated configuration uses "/bunkerweb/..." paths (rewritten at build time by apply-windows-port.py),
 # which nginx for Windows resolves against the drive of its prefix, i.e. C:.
+#
+# OpenSSL: -I puts the headers of the build above first in the include path (nginx's OpenSSL detection and the lua modules'
+# feature tests compile against them) and -L lets configure's link test find the libraries. The final link uses the
+# static archives by absolute path ("nginx: link OpenSSL statically"). The version check in "verify" proves that
+# nothing else was picked up.
 ./configure \
 	--with-cc=gcc \
-	--with-cc-opt="-O2 -DFD_SETSIZE=4096 -std=gnu11 -Wno-error $RELAXED_CFLAGS -Wno-deprecated-declarations" \
+	--with-cc-opt="-I$OSSL_INC -O2 -DFD_SETSIZE=4096 -std=gnu11 -Wno-error $RELAXED_CFLAGS -Wno-deprecated-declarations" \
+	--with-ld-opt="-L$OSSL_LIB" \
 	--prefix=C:/bunkerweb/usr/share/bunkerweb \
 	--sbin-path=C:/bunkerweb/usr/sbin/nginx.exe \
 	--conf-path=C:/bunkerweb/etc/nginx/nginx.conf \
@@ -239,8 +304,8 @@ group "nginx: link OpenSSL statically"
 # lua-resty-openssl calls libcrypto/libssl through ffi.C. On Windows ffi.C only sees symbols
 # exported by the executable, so OpenSSL is linked into nginx.exe (whole archive) and exported
 # together with nginx's own symbols (--export-all-symbols, needed by lua-resty-core as well).
-SSL_A="$(cygpath -m "$PREFIX_UCRT/lib/libssl.a")"
-CRYPTO_A="$(cygpath -m "$PREFIX_UCRT/lib/libcrypto.a")"
+SSL_A="$OSSL_LIB/libssl.a"
+CRYPTO_A="$OSSL_LIB/libcrypto.a"
 [ -f "$SSL_A" ] && [ -f "$CRYPTO_A" ] || { echo "static OpenSSL libraries not found" >&2; exit 1; }
 grep -q -- '-lssl -lcrypto' objs/Makefile || { echo "objs/Makefile: '-lssl -lcrypto' not found" >&2; grep -n 'lssl\|lcrypto' objs/Makefile || true; exit 1; }
 sed -i \
@@ -275,8 +340,10 @@ endgroup
 
 # ------------------------------------------------------------------------------------- runtime DLLs and tools
 group "runtime DLLs and tools"
-cp "$PREFIX_UCRT/bin/openssl.exe" "$PREFIX_UCRT/bin/sqlite3.exe" "$OUT/bin/"
-cp "$PREFIX_UCRT/etc/ssl/openssl.cnf" "$OUT/ssl/" 2>/dev/null || cp "$PREFIX_UCRT/ssl/openssl.cnf" "$OUT/ssl/"
+# OpenSSL comes from the build above, never from $PREFIX_UCRT (which may hold another version as some package's dependency)
+cp "$OSSL_BIN/openssl.exe" "$OUT/bin/"
+cp "$PREFIX_UCRT/bin/sqlite3.exe" "$OUT/bin/"
+cp "$OSSL/ssl/openssl.cnf" "$OUT/ssl/"
 MAGIC_MGC="$(ls "$PREFIX_UCRT"/share/misc/magic.mgc 2>/dev/null || true)"
 [ -n "$MAGIC_MGC" ] && cp "$MAGIC_MGC" "$OUT/misc/"
 
@@ -294,10 +361,15 @@ done
 # libgd.dll was copied, but not the libpng/libjpeg/freetype/... behind it, so LuaJIT could not load gd.so.)
 # objdump reads the import table, the DLLs that exist in the MinGW bin directory are the ones to ship, everything
 # else (kernel32, api-ms-win-*, ucrtbase, the MSVC runtime that comes with libModSecurity) is Windows' or already shipped.
+# The OpenSSL DLLs are looked up in the private OpenSSL build first, so a same-named DLL of an MSYS2 package can never win.
+locate_dll() {
+	if [ -f "$OSSL_BIN/$1" ]; then echo "$OSSL_BIN/$1"; elif [ -f "$PREFIX_UCRT/bin/$1" ]; then echo "$PREFIX_UCRT/bin/$1"; fi
+}
 imports_in_prefix() {
-	local name
+	local name path
 	objdump -p "$1" 2>/dev/null | awk '/DLL Name:/ {print $3}' | tr -d '\r' | while read -r name; do
-		if [ -f "$PREFIX_UCRT/bin/$name" ]; then echo "$PREFIX_UCRT/bin/$name"; fi
+		path="$(locate_dll "$name")"
+		if [ -n "$path" ]; then echo "$path"; fi
 	done || true
 }
 copy_dll_closure() {
@@ -316,10 +388,11 @@ copy_dll_closure() {
 }
 # libssl is not imported by nginx.exe (OpenSSL is linked in statically) but the config generator loads it for its
 # ssl_ecdh_curve probe (patched in apply-windows-port.py, step 12c), so it is a root of the closure and must exist
-for dll in "$PREFIX_UCRT"/bin/libssl-3*.dll; do
+for dll in "$OSSL_BIN"/libssl-3*.dll "$OSSL_BIN"/libcrypto-3*.dll; do
 	[ -f "$dll" ] && cp "$dll" "$OUT/sbin/"
 done
 compgen -G "$OUT/sbin/libssl-3*.dll" > /dev/null || { echo "libssl-3*.dll is missing from sbin (ssl_ecdh_curve probe)" >&2; exit 1; }
+compgen -G "$OUT/sbin/libcrypto-3*.dll" > /dev/null || { echo "libcrypto-3*.dll is missing from sbin (openssl.exe, libssl)" >&2; exit 1; }
 roots=()
 for binary in "$OUT/sbin/nginx.exe" "$OUT/sbin/lua51.dll" "$LUA_OUT/cjson.so" "$LUA_OUT/gd.so" \
 	"$OUT/bin/openssl.exe" "$OUT/bin/sqlite3.exe" "$OUT/deps/lib/libmaxminddb.so" "$OUT/sbin/"libmagic*.dll "$OUT/sbin/"libssl-3*.dll; do
@@ -330,9 +403,88 @@ copy_dll_closure "${roots[@]}"
 cp "$MODSEC/"*.dll "$OUT/sbin/"
 endgroup
 
+# ------------------------------------------------------------------------------------- licences
+group "licences of OpenSSL, the MSYS2 packages and the libModSecurity dependencies"
+# What this build ships besides the vendored BunkerWeb sources (whose licences collect-licenses.py takes from the source tree): OpenSSL, the DLLs and
+# tools that come from MSYS2 packages, and whatever is linked into libModSecurity.dll (build-modsecurity.ps1 collects those from the conan packages).
+# stage.ps1 hands this directory to windows/build/collect-licenses.py, which is the gate: a missing text fails the package job with a clear message.
+# Here a package without a licence file is only reported, so one odd package does not cost a 20 minute native build.
+LIC="$OUT/licenses"
+rm -rf "$LIC"
+mkdir -p "$LIC/openssl" "$LIC/msys2"
+: > "$LIC/components.tsv"
+
+# OpenSSL (Apache-2.0): the text of the tarball that was built, never what some package happens to carry
+cp "$OSSL_SRC/LICENSE.txt" "$LIC/openssl/LICENSE.txt"
+printf 'openssl\tOpenSSL\t%s\tApache-2.0\thttps://www.openssl.org/\topenssl\n' "$OPENSSL_VERSION" >> "$LIC/components.tsv"
+
+# Everything shipped from the MinGW prefix: the DLLs of sbin (the closure above), sqlite3.exe, libmaxminddb, zlib, magic.mgc. The OpenSSL DLLs are
+# ours (they are also in $OSSL_BIN), and libModSecurity's DLLs are not in the prefix.
+shipped=()
+for file in "$OUT/sbin/"*.dll; do
+	name="$(basename "$file")"
+	[ -f "$OSSL_BIN/$name" ] && continue
+	[ -f "$PREFIX_UCRT/bin/$name" ] && shipped+=("$PREFIX_UCRT/bin/$name")
+done
+shipped+=("$PREFIX_UCRT/bin/sqlite3.exe" "$MMDB_DLL" "$PREFIX_UCRT/bin/zlib1.dll")
+[ -n "$MAGIC_MGC" ] && shipped+=("$MAGIC_MGC")
+packages=()
+while IFS= read -r package; do
+	[ -n "$package" ] && packages+=("$package")
+done < <(for file in "${shipped[@]}"; do
+	pacman -Qoq "$file" 2>/dev/null || echo "::warning::no MSYS2 package owns $file, so its licence is not listed" >&2
+done | sort -u)
+echo "${#shipped[@]} files from the MinGW prefix belong to ${#packages[@]} MSYS2 packages"
+withtext=0
+for package in "${packages[@]}"; do
+	info="$(pacman -Qi "$package")"
+	version="$(printf '%s\n' "$info" | sed -n 's/^Version *: *//p' | head -n 1 | tr -d '\r')"
+	license="$(printf '%s\n' "$info" | sed -n 's/^Licenses *: *//p' | head -n 1 | tr -d '\r')"
+	url="$(printf '%s\n' "$info" | sed -n 's/^URL *: *//p' | head -n 1 | tr -d '\r')"
+	dest="$LIC/msys2/$package"
+	mkdir -p "$dest"
+	# the files the package itself installs below share/licenses (MSYS2 packaging policy), kept with their sub-path
+	while IFS= read -r path; do
+		[ -f "$path" ] || continue
+		rel="${path#*/share/licenses/}"
+		mkdir -p "$dest/$(dirname "$rel")"
+		cp "$path" "$dest/$rel"
+	done < <(pacman -Ql "$package" | sed -n 's/^[^ ]* //p' | grep '/share/licenses/' || true)
+	count="$(find "$dest" -type f | wc -l)"
+	if [ "$count" -gt 0 ]; then withtext=$((withtext + 1)); else echo "::warning::MSYS2 package $package ($license) installs no licence text"; fi
+	printf 'msys2\t%s\t%s\t%s\t%s\tmsys2/%s\n' "$package" "$version" "$license" "$url" "$package" >> "$LIC/components.tsv"
+	echo "  $package $version [$license]: $count licence file(s)"
+done
+[ "$withtext" -gt 0 ] || { echo "no MSYS2 package came with a licence text: the pacman -Ql parsing above is wrong" >&2; exit 1; }
+
+# libModSecurity.dll statically links conan packages (Poco, libcurl, libxml2, Lua, ...): build-modsecurity.ps1 wrote their licences next to the DLL
+if [ -f "$MODSEC/licenses/components.tsv" ]; then
+	cp -r "$MODSEC/licenses" "$LIC/modsecurity"
+	echo "libModSecurity dependencies: $(grep -c . "$LIC/modsecurity/components.tsv") package(s)"
+else
+	echo "::warning::$MODSEC/licenses/components.tsv is missing: build-modsecurity.ps1 did not collect the licences of libModSecurity's dependencies"
+fi
+endgroup
+
 group "verify"
 cd "$OUT/sbin"
-PATH="$OUT/sbin:$PATH" ./nginx.exe -V 2>&1
+NGINX_V="$(PATH="$OUT/sbin:$PATH" ./nginx.exe -V 2>&1)"
+echo "$NGINX_V"
+# nginx prints the version of the OpenSSL headers it was compiled against. If an OpenSSL of an MSYS2 package had been picked up
+# instead of the one built above, this is where it shows.
+case "$NGINX_V" in
+	*"built with OpenSSL $OPENSSL_VERSION "*) ;;
+	*) echo "nginx.exe was not built with OpenSSL $OPENSSL_VERSION (see 'built with OpenSSL' above)" >&2; exit 1 ;;
+esac
+case "$NGINX_V" in
+	*"running with OpenSSL"*) echo "nginx.exe runs with a different OpenSSL than it was built with" >&2; exit 1 ;;
+esac
+for dll in libssl-3-x64.dll libcrypto-3-x64.dll; do
+	cmp -s "$OSSL_BIN/$dll" "$OUT/sbin/$dll" || { echo "$dll in sbin is not the one of the OpenSSL $OPENSSL_VERSION build" >&2; exit 1; }
+done
+[ "$(PATH="$OUT/sbin:$PATH" "$OUT/bin/openssl.exe" version | tr -d '\r' | cut -d' ' -f1-2)" = "OpenSSL $OPENSSL_VERSION" ] \
+	|| { echo "the shipped openssl.exe does not report OpenSSL $OPENSSL_VERSION" >&2; exit 1; }
+echo "OpenSSL $OPENSSL_VERSION in nginx.exe, openssl.exe and the DLLs"
 missing="$(PATH="$OUT/sbin:$PATH" ldd ./nginx.exe | grep -i 'not found' || true)"
 if [ -n "$missing" ]; then
 	echo "nginx.exe has unresolved DLLs:" >&2
@@ -344,12 +496,12 @@ for symbol in OpenSSL_version_num SSL_CTX_new EVP_PKEY_new ngx_http_lua_ffi_get_
 	grep -qE "[][[:space:]]${symbol}[[:space:]]*\$" "$WORK/nginx-exports.txt" || { echo "nginx.exe does not export $symbol (needed by ffi.C)" >&2; exit 1; }
 done
 echo "nginx.exe exports the OpenSSL and lua-resty-core FFI symbols"
-# every import of everything we ship that comes from the MinGW prefix must sit next to nginx.exe (found through PATH/app dir)
+# every import of everything we ship that comes from the MinGW prefix (or the OpenSSL build) must sit next to nginx.exe (found through PATH/app dir)
 unresolved=0
 for binary in "$OUT/sbin/"*.dll "$OUT/sbin/nginx.exe" "$LUA_OUT/cjson.so" "$LUA_OUT/gd.so" "$OUT/deps/lib/libmaxminddb.so" "$OUT/bin/"*.exe; do
 	[ -f "$binary" ] || continue
 	while read -r name; do
-		if [ -f "$PREFIX_UCRT/bin/$name" ] && [ ! -f "$OUT/sbin/$name" ]; then
+		if [ -n "$(locate_dll "$name")" ] && [ ! -f "$OUT/sbin/$name" ]; then
 			echo "$(basename "$binary") imports $name, which is not in sbin" >&2
 			unresolved=1
 		fi
@@ -362,6 +514,7 @@ echo "all MinGW DLL imports are shipped in sbin"
 	echo "luajit=$(cd "$D/luajit" && cat .relver 2>/dev/null || echo unknown)"
 	echo "zstd=$(sed -n 's/^#define ZSTD_VERSION_\(MAJOR\|MINOR\|RELEASE\) *\([0-9]*\).*/\2/p' "$D/zstd/lib/zstd.h" | paste -sd. -)"
 	echo "openssl=$("$OUT/bin/openssl.exe" version 2>/dev/null | tr -d '\r' || echo unknown)"
+	echo "openssl-source-sha256=$OPENSSL_SHA256"
 	echo "msys2-ucrt64-gcc=$(gcc -dumpversion)"
 } > "$OUT/BUILDINFO"
 cat "$OUT/BUILDINFO"

@@ -5,3 +5,7 @@
 
 # Agent runtime system skills directory
 /skills/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

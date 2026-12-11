@@ -69,7 +69,7 @@ defaults:
 
 env:
   # Part of every build-cache key: bump it to invalidate all caches
-  CACHE_VERSION: "3"
+  CACHE_VERSION: "4"
   # BunkerWeb's Linux packages use Python 3.14; change here if a dependency has no wheel for it yet
   PYTHON_VERSION: "3.14"
   BUSYBOX_URL: https://frippery.org/files/busybox/busybox-w64-FRP-6354-g5f09fb446.exe

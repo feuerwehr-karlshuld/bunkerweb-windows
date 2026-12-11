@@ -15,7 +15,7 @@ HTTP backends on the same server and in the LAN, Let's Encrypt via **HTTP-01** (
 
 ## Hard rules
 
-1. **Never modify anything in `bunkerweb/`.** It is a pinned git submodule (upstream tag, currently v1.6.19).
+1. **Never modify anything in `bunkerweb/`.** It is a pinned git submodule (upstream tag, currently v1.6.20).
    All Windows changes are applied to a *copy* (`build/src`) at build time by `windows/build/apply-windows-port.py` or come from
    `windows/overlay/`. If upstream code must change, prefer (in this order) a runtime shim in `windows/overlay/`, a pattern in
    `pathrewrite.py`, a patch in `windows/patches/` (via `patchtool.py`, never hand-edited), and only then an anchored one-line
@@ -148,7 +148,7 @@ target commit is the current one (a rerun keeps its number).
   add a check to the smoke test if it is cheap. When you cannot test, document the risk.
 - Keep `README.md` consistent with reality: ports, paths, service names, `bwctl` commands, defaults. The operator guide is
   part of the deliverable.
-- Settings defaults quoted in the guide were checked against the 1.6.19 sources (the 1.6.18 -> 1.6.19 diff of `settings.json` and the `plugin.json` files only adds `DNS_FAILURE_CACHE_TIME`, the mTLS and ALTCHA settings and changes `DATASTORE_LRU_SIZE`, `LOG_FORMAT`, `PLUGINS_ORDER_ACCESS` and the `DNS_RESOLVERS` default of the *Linux packages*; `LETS_ENCRYPT_CHALLENGE=http`,
+- Settings defaults quoted in the guide were checked against the 1.6.20 sources (`settings.json` and `plugin.json` are unchanged since 1.6.19; the 1.6.18 -> 1.6.19 diff only adds `DNS_FAILURE_CACHE_TIME`, the mTLS and ALTCHA settings and changes `DATASTORE_LRU_SIZE`, `LOG_FORMAT`, `PLUGINS_ORDER_ACCESS` and the `DNS_RESOLVERS` default of the *Linux packages*; `LETS_ENCRYPT_CHALLENGE=http`,
   `AUTO_REDIRECT_HTTP_TO_HTTPS=yes`, `DISABLE_DEFAULT_SERVER=no`, `USE_BACKUP=yes`, `USE_MODSECURITY_GLOBAL_CRS=no`,
   `USE_BUNKERNET`/`USE_DNSBL=yes`, `USE_ZSTD=no`). Re-verify after upgrades.
 
@@ -347,9 +347,20 @@ Bump every occurrence (`grep -rn 'uses: owner/repo@' .github`), including `.gith
 
 ## Current state
 
-*Last updated 2026-12-04 (third-party licence texts and an OpenSSL smoke test, on top of the OpenSSL lockstep and the 1.6.19 upgrade). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
+*Last updated 2026-12-11 (upgrade v1.6.19 -> v1.6.20). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
 history below refer to `apply-windows-port.py` as it was before the robustness refactor (the multi-line ones are now patches, see the ledger in
 `windows/patches/README.md`).*
+
+- **Upgrade v1.6.19 -> v1.6.20 (2026-12-11, Linux port check green with lupa/jinja2, nothing of it has run in CI):**
+  the submodule moved from `f4cb4ff` (`v1.6.19`) to `a5344e1` (`v1.6.20`, `src/VERSION` = `1.6.20`, so tag `v1.6.20-win1`, a regular release marked *latest*).
+  - `patchtool.py import --force --rev v1.6.20` + `export` rebased all 11 patches without conflict or hunk changes (only `windows/patches/BASE` updated). All anchored replacements in `apply-windows-port.py` matched unchanged.
+  - `src/deps`: `nginx` bumped `1.30.8` -> `1.30.9` (`build-native.sh` compiles `$D/nginx`; the C diff touches only `nginx.h`, `ngx_file.c`, `ngx_event_openssl.c`, `ngx_event_openssl_cache.c`, `ngx_event_quic.c`, `ngx_event_quic_streams.c`, `ngx_http_mp4_module.c`, `ngx_http_request.c`, `ngx_http_upstream.c`, `ngx_http_variables.c`, `ngx_stream_proxy_module.c`; nothing in `auto/`, `configure`, or `os/win32/`). `nginx-1.30.8` added for Fedora 44/45 only, `nginx-1.30.6`/`1.30.7` and Fedora 43 dropped.
+  - Dockerfiles: OpenSSL floor unchanged (`libssl3>=3.5.10-r0` in `src/bw/Dockerfile`, `check-openssl-pin.py` passes); `sqlite-libs>=3.54.1-r0` added in upstream Alpine images (`sqlite3.exe` on Windows comes from MSYS2's floating `mingw-w64-ucrt-x86_64-sqlite3` package, and Python's `sqlite3` is bundled with CPython 3.14).
+  - No changes in `src/common/settings.json`, `plugin.json`, `confs/`, Lua sources, `requirements*.in/.txt`, `src/linux/scripts`, or `utils.sh`; Python changes are only `Database.py`, `model.py`, and four `upgrade_to_version_1_6_20` alembic migrations.
+  - Hazard baseline unchanged (394 occurrences in 223 pairs); licence check unchanged (64 components, 66 files, 0 warnings); 46/46 unit tests pass with `lupa` and `jinja2`.
+  - `CACHE_VERSION` bumped 3 -> 4 on request (not strictly needed because the submodule commit already invalidates BunkerWeb-dependent build caches, and ensures fresh `modsecurity`, `native`, `python`, and `package` builds).
+  - Docs: `README.md`, `windows/README.md`, `AGENTS.md` updated for `1.6.20`.
+  - **Unverified (CI only):** compiling/linking `nginx` 1.30.9 on MSYS2 UCRT64 (`native` job) and running the full pipeline and smoke test on `v1.6.20` (as well as the unverified 2026-12-04 changes below if they have not yet run in CI). Watch the `native` build (`nginx.exe` link and `nginx -V` OpenSSL 3.5.10 check) and the `Version` step (`1.6.20` / revision 1).
 
 - **Third-party licence texts in the installer + an OpenSSL smoke step (2026-12-04, Linux checks green, nothing of it has run in CI):** on request.
   - **Why:** the installer shipped binaries of ~40 vendored components, OpenSSL, MSYS2 libraries, libModSecurity with its static conan dependencies, WinSW, busybox-w32, CPython and
@@ -729,7 +740,7 @@ history below refer to `apply-windows-port.py` as it was before the robustness r
   (OpenSSL whole-archive, libModSecurity import lib, module linking), Python 3.14 wheel availability, `stage.ps1`
   required-files check, installer script, runtime behaviour of the shims and `bwsvc.py` in the smoke test (reload via named
   events, certbot invocation, WinSW service dependencies).
-- After a green run on `v1.6.19` (publishes the regular release `v1.6.19-win1`, marked *latest*): trial on a non-critical server including a Let's Encrypt *staging* issuance.
+- After a green run on `v1.6.20` (publishes the regular release `v1.6.20-win1`, marked *latest*): trial on a non-critical server including a Let's Encrypt *staging* issuance.
 - Operator guide and installer have never run on a real server. Do not describe anything as "tested" beyond what the smoke test
   in a green CI run covers.
 

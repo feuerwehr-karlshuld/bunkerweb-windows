@@ -48,7 +48,7 @@ All of it is written for Linux. The port keeps BunkerWeb's own code and Linux la
 | gunicorn | waitress (web UI) and uvicorn (API). |
 | `systemctl reload bunkerweb-scheduler` | `bwctl reload-scheduler`, which uses a named event (ACL: SYSTEM and Administrators) and is mapped to the scheduler's SIGHUP handler. |
 | Config generator's libssl probe for `ssl_ecdh_curve` (`find_library("ssl")`, `libssl.so.*`) | Loads the shipped `usr\sbin\libssl-3-x64.dll` (patch `templator-load-the-shipped-libssl-...`). |
-| System OpenSSL (`libssl.a` of the distribution is linked into `nginx.exe`) | **Always the version BunkerWeb's own images require** (`libssl3>=X.Y.Z` in `bunkerweb/src/bw/Dockerfile`, 3.5.10 for BunkerWeb 1.6.19). Built from OpenSSL's official source tarball by `build-native.sh` (`OPENSSL_VERSION` + `OPENSSL_SHA256` in the workflow env) with the UCRT64 GCC of MSYS2, which cannot supply it itself (its archive stops at 3.5.4, its default is 4.x). Static archives go into `nginx.exe`, `openssl.exe` and `libssl-3-x64.dll` / `libcrypto-3-x64.dll` come from the same build. `check-openssl-pin.py` keeps the pin in step with BunkerWeb, see [OpenSSL: the version of BunkerWeb](#openssl-the-version-of-bunkerweb). |
+| System OpenSSL (`libssl.a` of the distribution is linked into `nginx.exe`) | **Always the version BunkerWeb's own images require** (`libssl3>=X.Y.Z` in `bunkerweb/src/bw/Dockerfile`, 3.5.10 for BunkerWeb 1.6.20). Built from OpenSSL's official source tarball by `build-native.sh` (`OPENSSL_VERSION` + `OPENSSL_SHA256` in the workflow env) with the UCRT64 GCC of MSYS2, which cannot supply it itself (its archive stops at 3.5.4, its default is 4.x). Static archives go into `nginx.exe`, `openssl.exe` and `libssl-3-x64.dll` / `libcrypto-3-x64.dll` come from the same build. `check-openssl-pin.py` keeps the pin in step with BunkerWeb, see [OpenSSL: the version of BunkerWeb](#openssl-the-version-of-bunkerweb). |
 | `DNS_RESOLVERS` default `127.0.0.11` (Docker's DNS) | Public resolvers, the same as the Linux packages (DNS4EU + Cloudflare; one-line replacement in `apply-windows-port.py`, step 3b). |
 | `os.replace` over a live generated file | Retried for up to 20 s on `PermissionError` (patch `sync-tree-retry-replacing-...`), because Windows refuses to replace files that another process has open. |
 
@@ -104,7 +104,7 @@ against the newest BunkerWeb release, which opens an issue when the port no long
 
 A third nightly job of the same workflow, `tools-watch` (`build/tools-watch.py`, declined updates in `build/tools-watch.ignore`),
 looks at what this repository pins itself rather than at BunkerWeb: every GitHub Action, WinSW, busybox-w32, waitress and the
-OpenSSL patch releases of the pinned series (reported, but not taken on their own, see below). It keeps one
+OpenSSL patch releases of the pinned series (reported, but not taken on its own, see below). It keeps one
 issue labelled `tooling-update` current and closes it when nothing is left. Its parsing of the pins is part of the unit tests.
 
 None of this proves that the port *runs*: the smoke test of the main pipeline still does that.
@@ -251,12 +251,12 @@ issue labelled `upstream-update` when the port no longer applies, so the work us
 1. Move the submodule to the new release tag:
    ```sh
    git -C bunkerweb fetch --tags
-   git -C bunkerweb checkout v1.6.19
+   git -C bunkerweb checkout v1.6.20
    git add bunkerweb
    ```
 2. Move the patch series with git's 3-way merge (nothing is written to `bunkerweb/`):
    ```sh
-   python windows/build/patchtool.py import --force --rev v1.6.19
+   python windows/build/patchtool.py import --force --rev v1.6.20
    #   conflict: resolve in build/patchwork, `git add`, `git rebase --continue`
    python windows/build/patchtool.py export
    ```
@@ -305,6 +305,13 @@ needed two things: (1) upstream replaced the Let's Encrypt hook invocation with 
 new requirements, no change to the nginx/Lua loading order; new Lua/conf: `$bw_log_user` and `$auth_user` maps, the `dns_failures`
 shared dict, `mtls_cache_digest` in the session-cache zone name (read-only listing of `var\cache\bunkerweb\mtls`), ALTCHA
 templates. The hazard baseline only gained a false positive (`mtls.lua`, a log string).
+
+The 1.6.19 -> 1.6.20 upgrade rebased all 11 patches without conflicts (only `BASE` changed). Upstream bumped vendored nginx
+from 1.30.8 to 1.30.9 (`build-native.sh` compiles `$D/nginx`; `nginx-1.30.8` was added only for Fedora 44/45 and
+`nginx-1.30.6`/`1.30.7` dropped), added `sqlite-libs>=3.54.1-r0` to its Alpine Docker images (on Windows, `sqlite3.exe`
+comes from MSYS2's floating `sqlite3` package and Python uses bundled CPython 3.14), and added the 1.6.20 version-stamp
+migrations (`Database.py`, `model.py`, 4 alembic files). OpenSSL stayed at 3.5.10, and no requirements, settings,
+templates, Lua files, Linux scripts, anchored replacements or hazard baseline entries changed.
 
 ### OpenSSL: the version of BunkerWeb
 

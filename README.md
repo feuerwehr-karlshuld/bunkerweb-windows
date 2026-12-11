@@ -7,7 +7,7 @@ sources, and this README is the operator guide for installing and running it.
 | Item | Version used in this guide |
 |---|---|
 | Host OS | Windows Server 2019 / 2022 / 2025, x64, Desktop Experience or Core |
-| BunkerWeb | 1.6.19, built natively for Windows by this repository (`windows/`, GitHub Actions) |
+| BunkerWeb | 1.6.20, built natively for Windows by this repository (`windows/`, GitHub Actions) |
 | Runtime | nginx with OpenResty modules, LuaJIT, ModSecurity v3 + OWASP CRS, CPython 3.14, all bundled |
 | TLS library | OpenSSL 3.5 (LTS), always the version BunkerWeb's own images require; linked into `nginx.exe`, `openssl.exe` is bundled |
 | Services | Four Windows services (WinSW), no containers, no VMs, no WSL |
@@ -80,7 +80,7 @@ older nginx + win-acme setup that this replaces (section 4).
 Milestones, in order:
 
 1. **Green CI pipeline**: every job (modsecurity, native, python, package, smoke-test) passes on `windows-2022`.
-2. **First release** `v<version>-win1`, published automatically once the smoke test passes (a failing smoke test only produces the draft `v<version>-win1-RC`). For regular releases (e.g. `1.6.19`) that is `v1.6.19-win1`; with the submodule on a release candidate such as `1.6.19-rc1` that would be `v1.6.19-rc1-win1`, published as a GitHub *pre-release*.
+2. **First release** `v<version>-win1`, published automatically once the smoke test passes (a failing smoke test only produces the draft `v<version>-win1-RC`). For regular releases (e.g. `1.6.20`) that is `v1.6.20-win1`; with the submodule on a release candidate such as `1.6.20-rc1` that would be `v1.6.20-rc1-win1`, published as a GitHub *pre-release*.
 3. **Trial on a non-critical server**: install, Let's Encrypt *staging* end to end, a few real backends, reboot and upgrade tests.
 4. **Production cutover** following [section 4](#4-migrating-from-the-existing-nginx--win-acme-setup), with rollback ready.
 5. **Routine upgrades** to new BunkerWeb releases ([section 11.5](#115-upgrading-bunkerweb)).
@@ -1167,6 +1167,12 @@ are one-way.
 - Let's Encrypt (HTTP-01): the hooks that certbot runs are started with the scheduler's own interpreter (upstream's fix, adapted for Windows).
 - ModSecurity global CRS (`USE_MODSECURITY_GLOBAL_CRS=yes`): large host lists in `antibot`, `ip-host` and `ui` rules are split across marker rules to stay below libModSecurity's 64 KiB PCRE2 regex size limit, and the rest of phase 1 is skipped for whitelisted clients.
 - Internal/database fixes: local `/custom_configs` self-pushes skip unchanged entries instead of re-swapping them, and PRO plugin settings in the database survive scheduler restarts before PRO files are on disk.
+
+**Notes for 1.6.19 → 1.6.20** (from the upstream changelog, the ones relevant here):
+
+- Bundled nginx updated to 1.30.9 (security fixes for HTTP/MP4/SSL/header handling).
+- Upstream Docker images updated `sqlite-libs` to 3.54.1-r0 (ten SQLite CVEs); on Windows, `sqlite3.exe` comes from MSYS2 and Python's SQLite comes from bundled CPython 3.14 (built fresh by CI, independent of Alpine's package pin).
+- No setting, configuration, or plugin behaviour changes from 1.6.19.
 
 ### 11.6 Uninstalling
 

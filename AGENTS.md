@@ -358,7 +358,7 @@ history below refer to `apply-windows-port.py` as it was before the robustness r
   - Dockerfiles: OpenSSL floor unchanged (`libssl3>=3.5.10-r0` in `src/bw/Dockerfile`, `check-openssl-pin.py` passes); `sqlite-libs>=3.54.1-r0` added in upstream Alpine images (`sqlite3.exe` on Windows comes from MSYS2's floating `mingw-w64-ucrt-x86_64-sqlite3` package, and Python's `sqlite3` is bundled with CPython 3.14).
   - No changes in `src/common/settings.json`, `plugin.json`, `confs/`, Lua sources, `requirements*.in/.txt`, `src/linux/scripts`, or `utils.sh`; Python changes are only `Database.py`, `model.py`, and four `upgrade_to_version_1_6_20` alembic migrations.
   - Hazard baseline unchanged (394 occurrences in 223 pairs); licence check unchanged (64 components, 66 files, 0 warnings); 46/46 unit tests pass with `lupa` and `jinja2`.
-  - `CACHE_VERSION` bumped 3 -> 4 on request (not strictly needed because the submodule commit already invalidates BunkerWeb-dependent build caches, and ensures fresh `modsecurity`, `native`, `python`, and `package` builds).
+  - `CACHE_VERSION` bumped 3 -> 5 on request (4 -> 5 after removing tracked `__pycache__` directories, ensuring fresh `modsecurity`, `native`, `python`, and `package` builds).
   - Docs: `README.md`, `windows/README.md`, `AGENTS.md` updated for `1.6.20`.
   - **Unverified (CI only):** compiling/linking `nginx` 1.30.9 on MSYS2 UCRT64 (`native` job) and running the full pipeline and smoke test on `v1.6.20` (as well as the unverified 2026-12-04 changes below if they have not yet run in CI). Watch the `native` build (`nginx.exe` link and `nginx -V` OpenSSL 3.5.10 check) and the `Version` step (`1.6.20` / revision 1).
 

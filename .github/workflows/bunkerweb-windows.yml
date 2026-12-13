@@ -654,7 +654,9 @@ jobs:
               if ($p -like 'C:\bunkerweb\etc\bunkerweb*' -or $p -like 'C:\bunkerweb\var\lib\bunkerweb*') { $bad += "$p is readable by $sid" }
             }
           }
-          icacls C:\bunkerweb C:\bunkerweb\usr C:\bunkerweb\usr\sbin\nginx.exe C:\bunkerweb\etc\bunkerweb
+          # icacls takes one path per call. Its exit code must not leak: the pwsh shell of Actions ends every step with `exit $LASTEXITCODE`.
+          foreach ($p in 'C:\bunkerweb', 'C:\bunkerweb\usr', 'C:\bunkerweb\usr\sbin\nginx.exe', 'C:\bunkerweb\etc\bunkerweb') { icacls $p | Out-Host }
+          $global:LASTEXITCODE = 0
           if ($bad) { $bad | ForEach-Object { Write-Host "  $_" }; throw "$($bad.Count) permission problem(s) below C:\bunkerweb" }
           Write-Host "$($paths.Count) paths: owned by Administrators/SYSTEM, writable by nobody else"
 
@@ -1070,6 +1072,8 @@ jobs:
             elseif ($code -ne 0) { Write-Host "::warning::MpCmdRun could not scan $t (exit $code)" }
           }
           try { Set-MpPreference -MAPSReporting $maps -SubmitSamplesConsent $samples } catch { Write-Host "could not restore the Defender cloud settings: $($_.Exception.Message)" }
+          # the exit code of the last MpCmdRun call must not become the exit code of the step (the pwsh shell of Actions ends with `exit $LASTEXITCODE`)
+          $global:LASTEXITCODE = 0
           if ($found) { throw "Microsoft Defender flags files in: $($found -join ', ') (threats listed above). Submit them as a false positive (https://www.microsoft.com/wdsi/filesubmission), see README 5.1" }
           Write-Host 'Microsoft Defender found nothing in the program folders and the installer'
 

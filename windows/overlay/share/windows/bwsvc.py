@@ -408,6 +408,11 @@ def component_nginx() -> int:
     ensure_dirs()
     write_if_missing(ETC / "variables.env", VARIABLES_ENV_DEFAULT, c)
 
+    if not Path(NGINX_EXE).is_file():
+        # Most likely removed by an antivirus (Defender quarantines unsigned binaries) or an interrupted install
+        log(c, f"{NGINX_EXE} does not exist: an antivirus product most likely quarantined it. Run 'bwctl defender', restore it and exclude the program folders (README 5.1), or run the installer again")
+        return 1
+
     pid_file = RUN_DIR / "nginx.pid"
     old_pid = read_pid(pid_file)
     if old_pid:

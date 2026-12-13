@@ -626,6 +626,49 @@ jobs:
             if (-not (Test-Path "C:\bunkerweb\$d")) { throw "C:\bunkerweb\$d is missing" }
           }
 
+      - name: Only Administrators and SYSTEM can write to C:\bunkerweb
+        run: |
+          # The services run as LocalSystem and execute what lies in usr\ (nginx.exe, DLLs, Python's site-packages: a planted .pth runs as SYSTEM);
+          # C:\'s default ACL would let every user add files below a new top-level folder. The installer (SecureInstallRoot) restricts the tree,
+          # and the Defender exclusions of the program folders are only safe because of it.
+          $trusted = 'S-1-5-32-544', 'S-1-5-18'   # Administrators, SYSTEM
+          # the installing administrator may own what the installer extracted ("default owner" policy), that is not a way up for anyone else
+          $owners = $trusted + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+          # FileSystemRights that let a principal add, change or delete files, or take the folder over; 0x50000000 = GENERIC_ALL | GENERIC_WRITE (inherit-only ACEs)
+          $write = [long][Security.AccessControl.FileSystemRights]'WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership' -bor 0x50000000
+          $bad = @()
+          $paths = 'C:\bunkerweb', 'C:\bunkerweb\usr', 'C:\bunkerweb\usr\sbin', 'C:\bunkerweb\usr\sbin\nginx.exe', 'C:\bunkerweb\usr\bin',
+            'C:\bunkerweb\usr\share\bunkerweb\python\Lib\site-packages', 'C:\bunkerweb\usr\share\bunkerweb\deps\python', 'C:\bunkerweb\usr\share\bunkerweb\deps\lib',
+            'C:\bunkerweb\usr\share\bunkerweb\service', 'C:\bunkerweb\etc\nginx', 'C:\bunkerweb\etc\bunkerweb', 'C:\bunkerweb\etc\bunkerweb\variables.env',
+            'C:\bunkerweb\var\lib\bunkerweb', 'C:\bunkerweb\var\cache\bunkerweb', 'C:\bunkerweb\var\tmp\bunkerweb', 'C:\bunkerweb\var\log\bunkerweb'
+          foreach ($p in $paths) {
+            if (-not (Test-Path -LiteralPath $p)) { $bad += "$p does not exist"; continue }
+            $acl = Get-Acl -LiteralPath $p
+            $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+            if ($owner -notin $owners) { $bad += "$p is owned by $owner" }
+            foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+              $sid = $ace.IdentityReference.Value
+              if ($sid -in $trusted -or $ace.AccessControlType -ne 'Allow') { continue }
+              if (([long]$ace.FileSystemRights -band $write) -ne 0) { $bad += "$p grants $sid $($ace.FileSystemRights)" }
+              # configuration and data hold secrets: nobody else may even read them
+              if ($p -like 'C:\bunkerweb\etc\bunkerweb*' -or $p -like 'C:\bunkerweb\var\lib\bunkerweb*') { $bad += "$p is readable by $sid" }
+            }
+          }
+          icacls C:\bunkerweb C:\bunkerweb\usr C:\bunkerweb\usr\sbin\nginx.exe C:\bunkerweb\etc\bunkerweb
+          if ($bad) { $bad | ForEach-Object { Write-Host "  $_" }; throw "$($bad.Count) permission problem(s) below C:\bunkerweb" }
+          Write-Host "$($paths.Count) paths: owned by Administrators/SYSTEM, writable by nobody else"
+
+      - name: Microsoft Defender exclusions are in place (bwctl defender)
+        run: |
+          # the installer's "defender" task (selected in the install step) excludes the program folders, the CRS data and the BunkerNet cache
+          if (-not (Get-Command Get-MpPreference -ErrorAction SilentlyContinue)) { Write-Host '::warning::Microsoft Defender is not available on this runner, the exclusions are not checked'; exit 0 }
+          $out = C:\bunkerweb\usr\bin\bwctl.cmd defender | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($out -match 'not available|could not be queried') { Write-Host '::warning::bwctl could not query Microsoft Defender on this runner, the exclusions are not checked'; exit 0 }
+          if ($out -notmatch 'exclusions\s+all \d+ in place') { throw 'the Defender exclusions of the installer are missing (see bwctl defender above)' }
+          if ($code -ne 0) { throw "bwctl defender exited with $code (detections under C:\bunkerweb?)" }
+
       - name: certbot loads all its plugins
         run: |
           # A plugin that fails to load (e.g. certbot_dns_transip without its .VERSION file) makes every `certbot certificates`,
@@ -684,6 +727,22 @@ jobs:
           # what the notice has to name
           foreach ($word in 'OpenSSL', 'ApexCharts', 'busybox-w32', 'WinSW', 'CPython', 'DB-IP', 'Source code') { if ($text -notmatch [regex]::Escape($word)) { throw "THIRD-PARTY-NOTICES.md does not mention $word" } }
           if ($text -notmatch "OpenSSL[^|]*\|\s*$([regex]::Escape($env:OPENSSL_VERSION))") { throw "the notice does not list OpenSSL $env:OPENSSL_VERSION" }
+
+      - name: Our binaries carry version resources (overview of version info and signatures)
+        run: |
+          # build-native.sh links a VERSIONINFO resource into every binary it compiles (README 5.1: unsigned binaries without metadata are more
+          # likely to trip Defender's machine-learning models). The table lists every PE file in the folders the installer excludes from Defender.
+          $company = 'BunkerWeb for Windows (unofficial port)'
+          foreach ($f in 'usr\sbin\nginx.exe', 'usr\sbin\lua51.dll', 'usr\bin\luajit.exe', 'usr\share\bunkerweb\deps\lib\lua\cjson.so', 'usr\share\bunkerweb\deps\lib\lua\gd.so') {
+            $vi = [Diagnostics.FileVersionInfo]::GetVersionInfo("C:\bunkerweb\$f")
+            if ($vi.CompanyName -ne $company -or -not $vi.FileVersion -or -not $vi.FileDescription) { throw "C:\bunkerweb\$f has no version resource of this port (CompanyName '$($vi.CompanyName)')" }
+            Write-Host ("{0,-45} {1,-16} {2}" -f $f, $vi.FileVersion, $vi.FileDescription)
+          }
+          Get-ChildItem 'C:\bunkerweb\usr\sbin', 'C:\bunkerweb\usr\bin', 'C:\bunkerweb\usr\share\bunkerweb\service', 'C:\bunkerweb\usr\share\bunkerweb\deps\lib' -Recurse -File -Include *.exe, *.dll, *.so |
+            ForEach-Object {
+              $vi = [Diagnostics.FileVersionInfo]::GetVersionInfo($_.FullName)
+              [pscustomobject]@{ File = $_.FullName.Substring(13); Company = $vi.CompanyName; Version = $vi.FileVersion; Signature = (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status }
+            } | Sort-Object File | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
 
       - name: Services are running and nginx is healthy
         run: |
@@ -980,6 +1039,39 @@ jobs:
           $hits = Select-String -Path $log -Pattern 'outside the cache roots', 'Error recovering cache directory'
           if ($hits) { $hits | Select-Object -First 10 | ForEach-Object { Write-Host $_.Line }; throw 'the scheduler cannot restore a folder: cache entry (path check on Windows)' }
           Write-Host 'no cache-root errors in scheduler.log'
+
+      - name: Microsoft Defender finds nothing in the excluded program folders (current signatures)
+        timeout-minutes: 20
+        run: |
+          # The installer excludes the program folders from Defender, so on a server nobody would notice a new detection of nginx.exe & co. until
+          # Here they are scanned with the newest signatures and cloud lookups enabled (metadata only, never samples). MpCmdRun's -DisableRemediation
+          # ignores file exclusions (the image's and ours) and never quarantines (Microsoft's MpCmdRun documentation). A release that Defender
+          # flags fails the smoke test (a draft -RC instead of a release; submit the file to Microsoft as a false positive, then rerun). A cloud
+          # machine-learning verdict like Trojan:Win32/Bearfoos.A!ml may still differ from what a server sees later. The CRS data and the
+          # BunkerNet cache are not scanned: they contain attack signatures by design.
+          if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) { Write-Host '::warning::Microsoft Defender is not available on this runner, the scan is skipped'; exit 0 }
+          $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+          if (-not $status -or -not $status.AMServiceEnabled) { Write-Host '::warning::the Microsoft Defender service is not running on this runner, the scan is skipped'; exit 0 }
+          $pref = Get-MpPreference
+          $maps = $pref.MAPSReporting; $samples = $pref.SubmitSamplesConsent
+          try { Set-MpPreference -MAPSReporting 2 -SubmitSamplesConsent 2 } catch { Write-Host "::warning::could not enable Defender cloud lookups ($($_.Exception.Message)), scanning with local signatures only" }
+          try { Update-MpSignature -UpdateSource MicrosoftUpdateServer } catch { Write-Host "::warning::Defender signature update failed ($($_.Exception.Message)), scanning with the signatures of the image" }
+          $now = Get-MpComputerStatus
+          Write-Host "Defender engine $($now.AMEngineVersion), signatures $($now.AntivirusSignatureVersion) ($($now.AntivirusSignatureLastUpdated))"
+          $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          $targets = @('C:\bunkerweb\usr\sbin', 'C:\bunkerweb\usr\bin', 'C:\bunkerweb\usr\share\bunkerweb\service', 'C:\bunkerweb\usr\share\bunkerweb\deps\lib') + @(Get-ChildItem dist\*-setup.exe | ForEach-Object FullName)
+          $found = @()
+          foreach ($t in $targets) {
+            $out = & $mp -Scan -ScanType 3 -File $t -DisableRemediation 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Write-Host "--- $t (MpCmdRun exit $code)"
+            Write-Host $out.Trim()
+            if ($code -eq 2 -or $out -match 'found [1-9]\d* threat') { $found += $t }
+            elseif ($code -ne 0) { Write-Host "::warning::MpCmdRun could not scan $t (exit $code)" }
+          }
+          try { Set-MpPreference -MAPSReporting $maps -SubmitSamplesConsent $samples } catch { Write-Host "could not restore the Defender cloud settings: $($_.Exception.Message)" }
+          if ($found) { throw "Microsoft Defender flags files in: $($found -join ', ') (threats listed above). Submit them as a false positive (https://www.microsoft.com/wdsi/filesubmission), see README 5.1" }
+          Write-Host 'Microsoft Defender found nothing in the program folders and the installer'
 
       # Everything the services wrote, straight into the run log (one collapsible group per file, service wrapper/stdout/stderr
       # first), so a failure can be analysed without downloading the smoke-test-logs artifact.

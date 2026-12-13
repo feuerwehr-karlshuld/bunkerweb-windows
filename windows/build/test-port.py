@@ -11,6 +11,7 @@
 * collect-licenses.py: the third-party licence texts of the installer (extraction from READMEs, the manifest against the real
   BunkerWeb sources, the gate on missing texts, the verbatim texts tied to the pinned tools)
 * Python isabs shim (python-site/sitecustomize.py) against pathlib's Windows flavour
+* Microsoft Defender exclusions: installer (bunkerweb.iss) and `bwctl defender` (bwctl.py) use the same, safe list
 * Lua ffi proxy (winffi.lua) with a fake ffi, run in LuaJIT through lupa (skipped, loudly, when lupa is missing;
   set BW_REQUIRE_LUPA=1 to make that an error, CI does)
 """
@@ -180,6 +181,51 @@ class WinffiLua(unittest.TestCase):
         if jit_os != "Windows":
             self.assertTrue(empty)
             self.assertTrue(ffi_untouched)
+
+
+class DefenderExclusions(unittest.TestCase):
+    """The installer's Defender exclusions (bunkerweb.iss) and what `bwctl defender` checks (bwctl.py) are the same list, and stay safe."""
+
+    ISS = WINDOWS / "installer" / "bunkerweb.iss"
+    BWCTL = WINDOWS / "overlay" / "share" / "windows" / "bwctl.py"
+
+    @classmethod
+    def setUpClass(cls):
+        import ast
+        import re
+
+        cls.iss = cls.ISS.read_text(encoding="utf-8")
+        define = re.search(r'^#define DefenderExclusions "(.*)"$', cls.iss, re.M)
+        cls.installer = re.findall(r"'([^']+)'", define.group(1)) if define else []
+        tree = ast.parse(cls.BWCTL.read_text(encoding="utf-8"))
+        values = [node.value for node in tree.body if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "DEFENDER_EXCLUSIONS" for t in node.targets)]
+        cls.bwctl = list(ast.literal_eval(values[0])) if values else []
+
+    def test_lists_are_equal(self):
+        self.assertTrue(self.installer, "#define DefenderExclusions not found in bunkerweb.iss")
+        self.assertTrue(self.bwctl, "DEFENDER_EXCLUSIONS not found in bwctl.py")
+        self.assertEqual(self.installer, self.bwctl)
+
+    def test_only_program_and_signature_folders(self):
+        # Python (site-packages, .pth files), the configuration, the data and the logs must stay scanned
+        for path in self.installer:
+            self.assertTrue(path.startswith("C:\\bunkerweb\\"), path)
+            lowered = path.lower()
+            for forbidden in ("\\python", "\\etc\\", "\\var\\lib", "\\var\\log", "\\var\\tmp", "\\var\\www"):
+                self.assertNotIn(forbidden, lowered, path)
+            self.assertNotIn(lowered.rstrip("\\"), ("c:\\bunkerweb", "c:\\bunkerweb\\usr", "c:\\bunkerweb\\usr\\share\\bunkerweb"), path)
+
+    def test_install_and_uninstall_use_the_list(self):
+        self.assertIn("Remove-MpPreference -ExclusionPath {#DefenderExclusions}", self.iss)
+        self.assertIn("{#StringChange(DefenderExclusions,", self.iss)
+
+    def test_permissions_are_restricted_before_anything_is_excluded(self):
+        # an exclusion of a folder that non-administrators can write to would hide what they put there
+        body = self.iss[self.iss.index("function PrepareToInstall"):]
+        body = body[: body.index("\nend;")]
+        self.assertIn("SecureInstallRoot()", body)
+        self.assertLess(body.index("SecureInstallRoot()"), body.index("ExcludeFromDefender()"))
+        self.assertLess(body.index("exit;"), body.index("ExcludeFromDefender()"))  # a failed ACL step stops the installation
 
 
 class ToolsWatch(unittest.TestCase):

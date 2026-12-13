@@ -34,6 +34,12 @@
 #define BW "C:\bunkerweb\usr\share\bunkerweb"
 #define Svc "C:\bunkerweb\usr\share\bunkerweb\service"
 #define PS "{sys}\WindowsPowerShell\v1.0\powershell.exe"
+; Microsoft Defender exclusions of the "defender" task (a PowerShell list): the folders of the binaries this port builds or
+; bundles unsigned (nginx.exe + DLLs, tools, WinSW service wrappers, Lua C modules), the ModSecurity rule data and the BunkerNet
+; report cache (both contain attack signatures/payloads). Python and the logs stay scanned. Only safe because SecureInstallRoot makes
+; the tree writable by Administrators and SYSTEM alone. bwctl.py (DEFENDER_EXCLUSIONS) checks the same list; test-port.py keeps
+; both equal.
+#define DefenderExclusions "'C:\bunkerweb\usr\sbin','C:\bunkerweb\usr\bin','C:\bunkerweb\usr\share\bunkerweb\service','C:\bunkerweb\usr\share\bunkerweb\deps\lib','C:\bunkerweb\usr\share\bunkerweb\core\modsecurity','C:\bunkerweb\var\cache\bunkerweb\modsecurity','C:\bunkerweb\var\cache\bunkerweb\bunkernet'"
 
 [Setup]
 AppId={{6B0E1C8D-3E52-4F0B-9A55-2F1C9E7B4D21}
@@ -76,7 +82,7 @@ WelcomeLabel2=This will install BunkerWeb [ver] on your server as native Windows
 Name: "startservices"; Description: "Start the BunkerWeb services after installation"
 Name: "webui"; Description: "Enable the web UI service (listens on 127.0.0.1, port 7000 unless UI_HOST in variables.env says otherwise)"
 Name: "firewall"; Description: "Allow inbound HTTP/HTTPS (HTTP_PORT/HTTPS_PORT from variables.env, default TCP 80, 443) in Windows Firewall"
-Name: "defender"; Description: "Exclude the ModSecurity rule files (core\modsecurity, var\cache\bunkerweb\modsecurity) from Microsoft Defender scans, which otherwise deletes rule data such as web-shells-php.data"
+Name: "defender"; Description: "Exclude the BunkerWeb program folders (usr\sbin, usr\bin, service, Lua modules), the ModSecurity rule files and the BunkerNet report cache from Microsoft Defender scans, which otherwise quarantines them (false positives)"
 
 [Dirs]
 Name: "C:\bunkerweb\etc\bunkerweb"; Flags: uninsneveruninstall
@@ -113,7 +119,7 @@ Source: "{#StageDir}\var\tmp\bunkerweb\*.mmdb"; DestDir: "C:\bunkerweb\var\tmp\b
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};C:\bunkerweb\usr\bin"; Check: NeedsAddPath('C:\bunkerweb\usr\bin')
 
 [UninstallRun]
-Filename: "{#PS}"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""foreach ($s in 'bunkerweb-ui','bunkerweb-api','bunkerweb-scheduler','bunkerweb-nginx') {{ if (Get-Service $s -ErrorAction SilentlyContinue) {{ Stop-Service $s -Force -ErrorAction SilentlyContinue; & ('{#Svc}\' + $s + '.exe') uninstall } }; Get-Process nginx,python,python3 -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like 'C:\bunkerweb\usr\*' } | Stop-Process -Force; Remove-NetFirewallRule -Group 'BunkerWeb' -ErrorAction SilentlyContinue; Remove-MpPreference -ExclusionPath 'C:\bunkerweb\usr\share\bunkerweb\core\modsecurity','C:\bunkerweb\var\cache\bunkerweb\modsecurity' -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveServices"
+Filename: "{#PS}"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""foreach ($s in 'bunkerweb-ui','bunkerweb-api','bunkerweb-scheduler','bunkerweb-nginx') {{ if (Get-Service $s -ErrorAction SilentlyContinue) {{ Stop-Service $s -Force -ErrorAction SilentlyContinue; & ('{#Svc}\' + $s + '.exe') uninstall } }; Get-Process nginx,python,python3 -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -like 'C:\bunkerweb\usr\*' } | Stop-Process -Force; Remove-NetFirewallRule -Group 'BunkerWeb' -ErrorAction SilentlyContinue; Remove-MpPreference -ExclusionPath {#DefenderExclusions} -ErrorAction SilentlyContinue"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveServices"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{#BW}"
@@ -162,20 +168,42 @@ begin
   end;
 end;
 
-// Microsoft Defender flags the OWASP CRS data files that list web shell signatures (web-shells-php.data, ...) and removes
-// them while they are written. nginx then refuses its configuration ("Failed to open file: 'web-shells-php.data'").
-// The exclusion has to exist before the files are extracted, so it is set up here and not after the installation.
-// Other antivirus products cannot be configured from here, they need the same two exclusions by hand.
-procedure ExcludeRulesFromDefender();
+// C:\bunkerweb sits directly below C:\, whose default ACL lets every user create files and folders in subfolders (on some systems even
+// modify them). The services run as LocalSystem and execute what lies in usr\ (nginx.exe, its DLLs, Python's site-packages, where a
+// planted .pth file runs on every start), so a user who can write there becomes SYSTEM. Before anything is extracted, the whole tree is
+// therefore reduced to Administrators and SYSTEM (owner: Administrators; Users may only list the root and read/execute usr\). On upgrades
+// this also drops whatever a user may have planted earlier (explicit ACEs are reset, owners replaced). The Defender exclusions rely on
+// it: an excluded folder that non-administrators can write to would hide whatever they put there. etc\bunkerweb and var\lib\bunkerweb
+// are protected again after the installation (CurStepChanged), as before.
+// Returns 0, or the number of the icacls step that failed (11-15).
+function SecureInstallRoot(): Integer;
+begin
+  Result := RunPS('$ErrorActionPreference = ''Stop''; $r = ''C:\bunkerweb''; ' +
+    'New-Item -ItemType Directory -Force -Path $r, ($r + ''\usr'') | Out-Null; ' +
+    '& icacls.exe $r /reset /Q | Out-Null; if ($LASTEXITCODE) { exit 11 }; ' +
+    '& icacls.exe $r /inheritance:r /grant:r ''*S-1-5-32-544:(OI)(CI)F'' ''*S-1-5-18:(OI)(CI)F'' ''*S-1-5-32-545:(RX)'' /Q | Out-Null; if ($LASTEXITCODE) { exit 12 }; ' +
+    '& icacls.exe ($r + ''\*'') /reset /T /C /Q | Out-Null; if ($LASTEXITCODE) { exit 13 }; ' +
+    '& icacls.exe $r /setowner ''*S-1-5-32-544'' /T /C /Q | Out-Null; if ($LASTEXITCODE) { exit 14 }; ' +
+    '& icacls.exe ($r + ''\usr'') /grant ''*S-1-5-32-545:(OI)(CI)RX'' /Q | Out-Null; if ($LASTEXITCODE) { exit 15 }');
+end;
+
+// Microsoft Defender has removed files of this port more than once, always false positives: the OWASP CRS data files that list web
+// shell signatures (web-shells-php.data, Backdoor:PHP/Dirtelti.MTJ) while they were written, so nginx refused its configuration;
+// nginx.exe itself, weeks after the installation (machine-learning verdict Trojan:Win32/Bearfoos.A!ml), so the nginx service could
+// not start; and the BunkerNet report cache reports.json (attack payloads, Exploit:Python/CVE-...) every hour. Any other unsigned
+// binary we ship can be next, so the program folders are excluded as a whole (DefenderExclusions), not file by file. The exclusions
+// have to exist before the files are extracted, so they are set up here and not after the installation.
+// Other antivirus products cannot be configured from here, they need the same exclusions by hand.
+procedure ExcludeFromDefender();
 var
   Code: Integer;
 begin
   Code := RunPS('if (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) { exit 3 }; ' +
-                '$p = ''C:\bunkerweb\usr\share\bunkerweb\core\modsecurity'',''C:\bunkerweb\var\cache\bunkerweb\modsecurity''; ' +
+                '$p = {#StringChange(DefenderExclusions, "'", "''")}; ' +
                 'try { Add-MpPreference -ExclusionPath $p -ErrorAction Stop } catch { Write-Output $_.Exception.Message; exit 1 }; ' +
                 'if (@($p | Where-Object { (Get-MpPreference).ExclusionPath -notcontains $_ }).Count) { exit 2 }');
   case Code of
-    0: Log('Defender exclusions for the ModSecurity rule files are in place');
+    0: Log('Defender exclusions for the BunkerWeb program folders, the ModSecurity rule files and the BunkerNet cache are in place');
     3: Log('Microsoft Defender cmdlets are not available, no exclusion added');
   else
     Log('WARNING: could not add the Defender exclusions (code ' + IntToStr(Code) + '), a policy or tamper protection may forbid it');
@@ -183,10 +211,21 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
 begin
   StopBunkerWeb();
+  Code := SecureInstallRoot();
+  if Code <> 0 then
+  begin
+    Log('ERROR: could not restrict the permissions of C:\bunkerweb (step ' + IntToStr(Code) + ')');
+    Result := 'The permissions of C:\bunkerweb could not be restricted to Administrators and SYSTEM (icacls step ' + IntToStr(Code) + '). ' +
+      'The BunkerWeb services run as LocalSystem, so the installation does not continue. The setup log names the command that failed.';
+    exit;
+  end;
+  Log('C:\bunkerweb is restricted to Administrators and SYSTEM (Users: read and execute in usr)');
   if WizardIsTaskSelected('defender') then
-    ExcludeRulesFromDefender();
+    ExcludeFromDefender();
   Result := '';
 end;
 
@@ -204,7 +243,17 @@ begin
     SuppressibleMsgBox('The ModSecurity rule file web-shells-php.data is missing: an antivirus product removed it during the installation. ' +
       'nginx will refuse its configuration until it is restored.' + #13#10#13#10 +
       'Exclude C:\bunkerweb\usr\share\bunkerweb\core\modsecurity and C:\bunkerweb\var\cache\bunkerweb\modsecurity from the scanner ' +
-      '(Microsoft Defender: select the task "Exclude the ModSecurity rule files") and run the installer again.', mbError, MB_OK, IDOK);
+      '(Microsoft Defender: select the task "Exclude the BunkerWeb program folders ...") and run the installer again.', mbError, MB_OK, IDOK);
+  end;
+
+  // the same for nginx.exe: Defender's machine-learning detection has quarantined it (Trojan:Win32/Bearfoos.A!ml)
+  if not FileExists('C:\bunkerweb\usr\sbin\nginx.exe') then
+  begin
+    Log('ERROR: nginx.exe is missing after the installation, an antivirus product most likely removed it');
+    SuppressibleMsgBox('nginx.exe is missing: an antivirus product removed it (a false positive on our own build). ' +
+      'The nginx service cannot start until it is restored.' + #13#10#13#10 +
+      'Exclude C:\bunkerweb\usr\sbin and C:\bunkerweb\usr\bin from the scanner (Microsoft Defender: select the task ' +
+      '"Exclude the BunkerWeb program folders ...") and run the installer again.', mbError, MB_OK, IDOK);
   end;
 
   // configuration and data contain secrets (API tokens, admin password, private keys)

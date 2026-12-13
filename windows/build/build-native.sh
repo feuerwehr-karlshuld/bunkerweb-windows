@@ -121,9 +121,84 @@ esac
 "$OSSL_BIN/openssl.exe" version -d | tr -d '\r'
 endgroup
 
+# ------------------------------------------------------------------------------------- version resources
+group "Windows version resources"
+# Every binary this script compiles gets a VERSIONINFO resource (company, product, description, version, copyright), which
+# Explorer shows under Properties > Details and which an operator can compare with THIRD-PARTY-NOTICES.md. Microsoft Defender's
+# machine-learning detection quarantined our nginx.exe as Trojan:Win32/Bearfoos.A!ml; an unsigned binary without any metadata is
+# reportedly more likely to trip such models. That is anecdotal, not proven, so this is a cheap mitigation, not a fix (see README 5.1).
+# OpenSSL's own build already adds version resources to openssl.exe and its DLLs; MSYS2's DLLs and sqlite3.exe carry theirs.
+# The object files are linked in: nginx through --with-ld-opt, LuaJIT through TARGET_SHLDFLAGS/TARGET_LDFLAGS, the Lua modules directly.
+RES_DIR="$WORK/versioninfo"
+rm -rf "$RES_DIR" && mkdir -p "$RES_DIR"
+BW_VERSION="$(tr -d '\r\n' < "$SRC/VERSION")"
+PORT_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-feuerwehr-karlshuld/bunkerweb-windows}"
+# version of a component as BunkerWeb's deps.json names it ("LuaJIT v2.1-20261117" -> 2.1-20261117)
+dep_version() {
+	grep -A1 "\"id\": \"$1\"" "$SRC/deps/deps.json" | sed -n 's/.*"name": "[^"]* v\([^"]*\)".*/\1/p' | head -n 1
+}
+# the leading dotted numbers as the four 16-bit fields of FILEVERSION ("2.0.33r3+" -> 2,0,33,0; "1.6.18~rc5" -> 1,6,18,0)
+numeric_version() {
+	printf '%s\n' "$1" | sed 's/^\([0-9.]*\).*/\1/' | awk -F. '{ for (i = 1; i <= 4; i++) { n = ($i == "" ? 0 : $i + 0); if (n > 65535) n = 65535; printf "%s%d", (i > 1 ? "," : ""), n } }'
+}
+# versioninfo <name> <file name> <exe|dll> <description> <version> <copyright>: compiles <name>.o, prints its path (for gcc)
+versioninfo() {
+	local name="$1" file="$2" kind="$3" description="$4" version="${5:-unknown}" copyright="$6" type=0x1L
+	[ "$kind" = dll ] && type=0x2L
+	case "$description$version$copyright$file" in
+		*'"'* | *'\'*) echo "versioninfo $name: quotes and backslashes are not allowed in resource strings" >&2; return 1 ;;
+	esac
+	cat > "$RES_DIR/$name.rc" <<EOF
+1 VERSIONINFO
+FILEVERSION $(numeric_version "$version")
+PRODUCTVERSION $(numeric_version "$BW_VERSION")
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE $type
+FILESUBTYPE 0x0L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "BunkerWeb for Windows (unofficial port)"
+      VALUE "FileDescription", "$description"
+      VALUE "FileVersion", "$version"
+      VALUE "InternalName", "${file%.*}"
+      VALUE "LegalCopyright", "$copyright"
+      VALUE "OriginalFilename", "$file"
+      VALUE "ProductName", "BunkerWeb for Windows"
+      VALUE "ProductVersion", "$BW_VERSION"
+      VALUE "Comments", "Built from source by $PORT_URL. Licences: usr/share/licenses/bunkerweb/THIRD-PARTY-NOTICES.md"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+EOF
+	(cd "$RES_DIR" && windres --input-format=rc --output-format=coff -i "$name.rc" -o "$name.o") >&2
+	cygpath -m "$RES_DIR/$name.o"
+}
+NGINX_VERSION="$(sed -n 's/^#define NGINX_VERSION *"\(.*\)"/\1/p' "$D/nginx/src/core/nginx.h")"
+LUAJIT_VERSION="$(dep_version luajit)"
+RES_NGINX="$(versioninfo nginx nginx.exe exe "nginx web server and reverse proxy with the BunkerWeb modules, OpenSSL $OPENSSL_VERSION" \
+	"$NGINX_VERSION" "Copyright (C) Igor Sysoev, Nginx, Inc. and the module authors; BSD-2-Clause and others, see Comments")"
+RES_LUA51="$(versioninfo lua51 lua51.dll dll "LuaJIT (OpenResty branch) runtime" "$LUAJIT_VERSION" "Copyright (C) Mike Pall, Yichun Zhang; MIT")"
+RES_LUAJIT="$(versioninfo luajit luajit.exe exe "LuaJIT (OpenResty branch) interpreter" "$LUAJIT_VERSION" "Copyright (C) Mike Pall, Yichun Zhang; MIT")"
+RES_CJSON="$(versioninfo cjson cjson.so dll "lua-cjson (OpenResty), JSON for Lua" "$(dep_version lua-cjson)" "Copyright (C) Mark Pulford and contributors; MIT")"
+RES_GD="$(versioninfo gd gd.so dll "lua-gd, GD graphics library binding for Lua" "$(dep_version lua-gd)" "Copyright (C) Alexandre Erwin Ittner and contributors; MIT")"
+for object in "$RES_NGINX" "$RES_LUA51" "$RES_LUAJIT" "$RES_CJSON" "$RES_GD"; do
+	[ -s "$(cygpath -u "$object")" ] || { echo "windres did not produce $object" >&2; exit 1; }
+done
+echo "BunkerWeb $BW_VERSION: nginx $NGINX_VERSION, LuaJIT $LUAJIT_VERSION, lua-cjson $(dep_version lua-cjson), lua-gd $(dep_version lua-gd)"
+endgroup
+
 # ------------------------------------------------------------------------------------- LuaJIT
 group "LuaJIT"
-make -C "$D/luajit" -j"$NPROC" CC=gcc BUILDMODE=dynamic
+make -C "$D/luajit" -j"$NPROC" CC=gcc BUILDMODE=dynamic TARGET_SHLDFLAGS="$RES_LUA51" TARGET_LDFLAGS="$RES_LUAJIT"
 test -f "$D/luajit/src/lua51.dll"
 cp "$D/luajit/src/lua51.dll" "$OUT/sbin/"
 cp "$D/luajit/src/luajit.exe" "$OUT/bin/"
@@ -137,7 +212,7 @@ group "lua-cjson"
 (
 	cd "$D/lua-cjson"
 	# shellcheck disable=SC2086
-	gcc -O2 -Wall $RELAXED_CFLAGS -shared -I"$LUAJIT_SRC" lua_cjson.c strbuf.c fpconv.c -L"$LUAJIT_SRC" -llua51 -o "$LUA_OUT/cjson.so"
+	gcc -O2 -Wall $RELAXED_CFLAGS -shared -I"$LUAJIT_SRC" lua_cjson.c strbuf.c fpconv.c "$RES_CJSON" -L"$LUAJIT_SRC" -llua51 -o "$LUA_OUT/cjson.so"
 	mkdir -p "$LUA_OUT/cjson"
 	cp lua/cjson/util.lua "$LUA_OUT/cjson/"
 )
@@ -150,7 +225,7 @@ group "lua-gd"
 	# shellcheck disable=SC2086
 	gcc -O2 -Wall $RELAXED_CFLAGS -shared -I"$LUAJIT_SRC" '-DVERSION="2.0.33r3"' \
 		-DGD_PNG -DGD_JPEG -DGD_GIF -DGD_FREETYPE -DGD_FONTCONFIG \
-		luagd.c -L"$LUAJIT_SRC" -llua51 -lgd -o "$LUA_OUT/gd.so"
+		luagd.c "$RES_GD" -L"$LUAJIT_SRC" -llua51 -lgd -o "$LUA_OUT/gd.so"
 )
 endgroup
 
@@ -217,7 +292,6 @@ test -f "$D/zstd/lib/libzstd.a"
 cd "$D/nginx"
 [ -f configure ] || cp auto/configure ./configure
 chmod +x configure
-NGINX_VERSION="$(sed -n 's/^#define NGINX_VERSION *"\(.*\)"/\1/p' src/core/nginx.h)"
 echo "nginx $NGINX_VERSION"
 endgroup
 
@@ -236,11 +310,12 @@ export ZSTD_LIB="$D/zstd/lib"
 # OpenSSL: -I puts the headers of the build above first in the include path (nginx's OpenSSL detection and the lua modules'
 # feature tests compile against them) and -L lets configure's link test find the libraries. The final link uses the
 # static archives by absolute path ("nginx: link OpenSSL statically"). The version check in "verify" proves that
-# nothing else was picked up.
+# nothing else was picked up. $RES_NGINX is the version resource (nginx's gcc build links no resource of its own:
+# auto/cc/gcc does not set NGX_RES, only the MSVC/BCC builds compile src/os/win32/nginx.rc).
 ./configure \
 	--with-cc=gcc \
 	--with-cc-opt="-I$OSSL_INC -O2 -DFD_SETSIZE=4096 -std=gnu11 -Wno-error $RELAXED_CFLAGS -Wno-deprecated-declarations" \
-	--with-ld-opt="-L$OSSL_LIB" \
+	--with-ld-opt="-L$OSSL_LIB $RES_NGINX" \
 	--prefix=C:/bunkerweb/usr/share/bunkerweb \
 	--sbin-path=C:/bunkerweb/usr/sbin/nginx.exe \
 	--conf-path=C:/bunkerweb/etc/nginx/nginx.conf \
@@ -509,6 +584,11 @@ for binary in "$OUT/sbin/"*.dll "$OUT/sbin/nginx.exe" "$LUA_OUT/cjson.so" "$LUA_
 done
 [ "$unresolved" -eq 0 ] || exit 1
 echo "all MinGW DLL imports are shipped in sbin"
+# the version resources of "Windows version resources" made it into the binaries (a .rsrc section; nginx.exe had none before)
+for binary in "$OUT/sbin/nginx.exe" "$OUT/sbin/lua51.dll" "$OUT/bin/luajit.exe" "$LUA_OUT/cjson.so" "$LUA_OUT/gd.so"; do
+	objdump -h "$binary" | grep -q '\.rsrc' || { echo "$(basename "$binary") has no resource section: the version resource was not linked in" >&2; exit 1; }
+done
+echo "version resources are linked into nginx.exe, lua51.dll, luajit.exe, cjson.so and gd.so"
 {
 	echo "nginx=$NGINX_VERSION"
 	echo "luajit=$(cd "$D/luajit" && cat .relver 2>/dev/null || echo unknown)"

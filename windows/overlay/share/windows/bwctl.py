@@ -1,6 +1,7 @@
 """BunkerWeb for Windows: control helper (bwctl).
 
-    bwctl status             service states, nginx health and the internal API
+    bwctl status             service states, nginx health, the internal API and Microsoft Defender (exclusions, detections)
+    bwctl defender           Microsoft Defender report: missing exclusions and what it detected under C:\bunkerweb (exit 1 if any)
     bwctl reload             ask nginx (internal API, API_HTTP_PORT) to reload its current configuration
     bwctl reload-scheduler   ask the scheduler to re-read variables.env and regenerate the config
     bwctl restart [svc ...]  restart services (default: all installed ones, in dependency order)
@@ -26,6 +27,18 @@ NGINX_EXE = ROOT_DIR + r"\usr\sbin\nginx.exe"
 RELOAD_MARKER = Path(ROOT_DIR) / "var" / "tmp" / "bunkerweb" / "reloading"
 SERVICES = ("bunkerweb-nginx", "bunkerweb-scheduler", "bunkerweb-ui", "bunkerweb-api")
 SCHEDULER_RELOAD_EVENT = "Global\\bunkerweb_scheduler_reload"
+# The Microsoft Defender exclusions of the installer's "defender" task (DefenderExclusions in windows/installer/bunkerweb.iss;
+# windows/build/test-port.py keeps both lists equal)
+DEFENDER_EXCLUSIONS = (
+    r"C:\bunkerweb\usr\sbin",
+    r"C:\bunkerweb\usr\bin",
+    r"C:\bunkerweb\usr\share\bunkerweb\service",
+    r"C:\bunkerweb\usr\share\bunkerweb\deps\lib",
+    r"C:\bunkerweb\usr\share\bunkerweb\core\modsecurity",
+    r"C:\bunkerweb\var\cache\bunkerweb\modsecurity",
+    r"C:\bunkerweb\var\cache\bunkerweb\bunkernet",
+)
+DEFENDER_DAYS = 30  # detections older than this are not reported
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel32.OpenEventW.restype = wintypes.HANDLE
@@ -96,7 +109,105 @@ def cmd_status(_args) -> int:
     print(f"{'internal api':<22} {'ok' if code == 200 else f'{code} {body.strip()[:80]}'}")
     if "IS_LOADING" in v and v["IS_LOADING"].strip().lower() == "yes":
         print("\nNOTE: IS_LOADING=yes is set in C:\\bunkerweb\\etc\\bunkerweb\\variables.env - BunkerWeb serves the loading page until you remove it.")
+    lines, _problems = defender_report()
+    for line in lines:
+        print(line)
     return 0
+
+
+# Microsoft Defender has quarantined files of this port (nginx.exe, CRS data files, the BunkerNet report cache) days or weeks after the
+# installation, after a signature update or a cloud verdict. Nothing in BunkerWeb notices that until a service fails to start, so this
+# reads Defender's own records: the exclusions the installer set up, and every detection of a file under C:\bunkerweb.
+def _as_list(value) -> list:
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def defender_query():
+    """Defender's state as a dict, or a string saying why it could not be read."""
+    script = (
+        "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        "if (-not (Get-Command Get-MpPreference -ErrorAction SilentlyContinue)) { exit 3 }; "
+        "$status = Get-MpComputerStatus; $pref = Get-MpPreference; "
+        "$names = @{}; Get-MpThreat -ErrorAction SilentlyContinue | ForEach-Object { $names[[string]$_.ThreatID] = $_.ThreatName }; "
+        f"$since = (Get-Date).AddDays(-{DEFENDER_DAYS}); "
+        "$detections = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.InitialDetectionTime -ge $since -and ((@($_.Resources) -join ' ') -like '*\\bunkerweb\\*') } | "
+        "ForEach-Object { @{ time = $_.InitialDetectionTime.ToString('yyyy-MM-dd HH:mm:ss'); name = $names[[string]$_.ThreatID]; "
+        "id = [string]$_.ThreatID; resources = @($_.Resources); success = [bool]$_.ActionSuccess } }); "
+        "@{ realtime = [bool]$status.RealTimeProtectionEnabled; signatures = [string]$status.AntivirusSignatureVersion; "
+        "exclusions = @($pref.ExclusionPath); detections = $detections } | ConvertTo-Json -Depth 5 -Compress"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"could not be queried ({e})"
+    if proc.returncode == 3:
+        return "not available (no Defender PowerShell cmdlets, another antivirus product may be active)"
+    if proc.returncode != 0:
+        return f"could not be queried ({(proc.stderr or proc.stdout).strip()[:200]})"
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        return f"could not be queried (unexpected output: {proc.stdout.strip()[:200]})"
+    return data if isinstance(data, dict) else f"could not be queried (unexpected output: {proc.stdout.strip()[:200]})"
+
+
+def defender_report() -> tuple:
+    """(lines to print, number of problems): missing exclusions and recent detections under C:\\bunkerweb."""
+    data = defender_query()
+    if isinstance(data, str):
+        return [f"{'microsoft defender':<22} {data}"], 0
+    lines = [f"{'microsoft defender':<22} real-time protection {'on' if data.get('realtime') else 'off'}, signatures {data.get('signatures') or '?'}"]
+    problems = 0
+    exclusions = [str(e) for e in _as_list(data.get("exclusions"))]
+    elevated = not any(e.startswith("N/A") for e in exclusions)
+    if not elevated:
+        lines.append(f"{'  exclusions':<22} cannot be read without administrator rights (run from an elevated shell)")
+    else:
+        have = {e.rstrip("\\").lower() for e in exclusions}
+        missing = [e for e in DEFENDER_EXCLUSIONS if e.lower() not in have]
+        if missing:
+            problems += len(missing)
+            lines.append(f"{'  exclusions':<22} {len(missing)} of {len(DEFENDER_EXCLUSIONS)} missing (installer task 'defender', README 5.1):")
+            lines += [f"{'':<24}{e}" for e in missing]
+        else:
+            lines.append(f"{'  exclusions':<22} all {len(DEFENDER_EXCLUSIONS)} in place")
+    # one line per threat and file, newest first (the BunkerNet cache was hit every hour: 30 identical lines say less than one with a count)
+    grouped = {}
+    for detection in _as_list(data.get("detections")):
+        name = detection.get("name") or f"threat {detection.get('id')}"
+        for resource in _as_list(detection.get("resources")):
+            resource = str(resource)
+            if not resource.startswith("file:_") or "\\bunkerweb\\" not in resource.lower():
+                continue
+            entry = grouped.setdefault((name, resource[len("file:_"):]), {"count": 0, "last": "", "success": True})
+            entry["count"] += 1
+            entry["last"] = max(entry["last"], str(detection.get("time") or ""))
+            entry["success"] = entry["success"] and bool(detection.get("success"))
+    if grouped:
+        problems += len(grouped)
+        lines.append(f"{'  detections':<22} {len(grouped)} file(s) under C:\\bunkerweb in the last {DEFENDER_DAYS} days:")
+        for (name, path), entry in sorted(grouped.items(), key=lambda item: item[1]["last"], reverse=True):
+            action = "removed/quarantined" if entry["success"] else "action failed"
+            lines.append(f"{'':<24}{entry['last']}  {entry['count']}x  {name}  {path}  ({action})")
+        lines.append(f"{'':<24}restore: MpCmdRun.exe -Restore -ListAll, then -Restore -Name <threat> -All (README 5.1)")
+    else:
+        lines.append(f"{'  detections':<22} none under C:\\bunkerweb in the last {DEFENDER_DAYS} days{'' if elevated else ' (that a non-elevated shell can see)'}")
+    return lines, problems
+
+
+def cmd_defender(_args) -> int:
+    lines, problems = defender_report()
+    print("\n".join(lines))
+    return 1 if problems else 0
 
 
 def cmd_reload(_args) -> int:
@@ -205,6 +316,7 @@ def cmd_logs(args) -> int:
 
 COMMANDS = {
     "status": cmd_status,
+    "defender": cmd_defender,
     "reload": cmd_reload,
     "reload-scheduler": cmd_reload_scheduler,
     "restart": cmd_restart,

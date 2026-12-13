@@ -94,7 +94,7 @@ against the newest BunkerWeb release, which opens an issue when the port no long
 
 | Check | Script | Finds |
 |---|---|---|
-| unit tests | `build/test-port.py` (+ `test-winffi.lua`) | regressions in the path rewrite (golden cases), the `isabs` shim, the Lua ffi proxy (fake ffi in LuaJIT through `lupa`), the patch lint, the pin parsing of `tools-watch.py` |
+| unit tests | `build/test-port.py` (+ `test-winffi.lua`) | regressions in the path rewrite (golden cases), the `isabs` shim, the Lua ffi proxy (fake ffi in LuaJIT through `lupa`), the patch lint, the pin parsing of `tools-watch.py`, the Defender exclusion list (installer = `bwctl`, nothing beyond program/signature folders, ACLs restricted first) |
 | licence texts | `build/collect-licenses.py --sources-only` | a shipped component whose licence text moved, a vendored component `build-native.sh` uses that the manifest does not know, a UI library that changed version (its text may not apply), a tampered verbatim text |
 | OpenSSL pin | `build/check-openssl-pin.py` | the OpenSSL the port builds differs from the one BunkerWeb's images require (or BunkerWeb stopped pinning one) |
 | patch series lint | `build/patchtool.py lint` | patches without reason / `Upstream:` / `Check:` lines |
@@ -159,8 +159,19 @@ C:\bunkerweb\var\cache\bunkerweb\        job cache, Let's Encrypt certificates  
 C:\bunkerweb\var\log\bunkerweb\          error.log, access.log, scheduler.log, ui.log, service\*.log        (kept)
 ```
 
-The only things outside `C:\bunkerweb\` are the Windows service registrations, the PATH entry, the firewall rules and the
-uninstaller (`%ProgramData%\BunkerWeb\uninstall`).
+The only things outside `C:\bunkerweb\` are the Windows service registrations, the PATH entry, the firewall rules, the
+Microsoft Defender exclusions (task `defender`) and the uninstaller (`%ProgramData%\BunkerWeb\uninstall`).
+
+**Permissions and antivirus.** The services run as LocalSystem, and a new top-level folder below `C:\` lets every user add files. So
+`PrepareToInstall` in `bunkerweb.iss` (`SecureInstallRoot`) restricts the whole tree to Administrators and SYSTEM before anything is
+extracted: owner Administrators, Users read/execute on `usr\` only, and explicit ACEs below the root reset on every install. Only then does
+the `defender` task add the folder exclusions (`#define DefenderExclusions`: `usr\sbin`, `usr\bin`, `service`, `deps\lib`, the CRS data, the
+BunkerNet cache). Defender quarantined `nginx.exe` (`Trojan:Win32/Bearfoos.A!ml`), a CRS data file and the BunkerNet report cache on a real
+server, all false positives (README 5.1). `bwctl defender`/`bwctl status` compare Defender's exclusions with `DEFENDER_EXCLUSIONS` in
+`bwctl.py` and list detections under `C:\bunkerweb`. `test-port.py` keeps both lists equal and only allows program and signature folders. The
+smoke test checks the ACLs and the exclusions, and scans the program folders and the installer with fresh signatures
+(`MpCmdRun -DisableRemediation`, which ignores exclusions). `build-native.sh` links a VERSIONINFO resource into every binary it compiles
+(group "Windows version resources"). Nothing is code-signed; see AGENTS.md "Current state" for the signing assessment.
 
 Windows services:
 
@@ -378,6 +389,8 @@ also set `OPENSSL_CONF=C:\bunkerweb\usr\ssl\openssl.cnf`). The engines and the l
 - **Paths are fixed to `C:\bunkerweb`** (drive `C:`). Paths you write yourself (in `variables.env`, custom configs, plugins)
   must use `C:/bunkerweb/...` or `/bunkerweb/...`: only BunkerWeb's built-in defaults are rewritten at build time.
 - **External plugins** that execute Linux binaries or shell scripts will not work unless busybox provides the tool.
+- **Not code-signed.** Antivirus products may flag the binaries (false positives); the installer excludes its program folders from
+  Microsoft Defender (task `defender`), other products need the exclusions by hand (README 5.1).
 - **Unofficial:** do not open issues at bunkerity/bunkerweb for problems of this port.
 
 ## Licence

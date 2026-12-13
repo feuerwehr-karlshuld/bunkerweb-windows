@@ -344,12 +344,57 @@ Bump every occurrence (`grep -rn 'uses: owner/repo@' .github`), including `.gith
 - Child Python processes spawned by BunkerWeb with an explicit `env=` lose `PYTHONUTF8`/`PYTHONIOENCODING` unless
   `sitecustomize.py` re-adds them (`_KEEP_ENV`); without them emoji log lines fail with cp1252 `UnicodeEncodeError`.
 - The smoke-test job's `Diagnostics` step prints all service/BunkerWeb logs into the run log (grouped per file).
+- **Microsoft Defender removes files of this port (false positives):** CRS data files while installing, `nginx.exe` weeks later (an `!ml` cloud verdict after a signature update), the
+  BunkerNet `reports.json` every hour. The installer's `defender` task excludes the program folders (`DefenderExclusions` in `bunkerweb.iss` = `DEFENDER_EXCLUSIONS` in `bwctl.py`,
+  unit-tested); that is only safe because `SecureInstallRoot` restricts `C:\bunkerweb` to Administrators/SYSTEM first. A new folder of unsigned binaries needs to go into both lists;
+  never exclude Python, `etc`, `var\lib`, logs or tmp. `bwctl defender` is the operator-side check.
 
 ## Current state
 
 *Last updated 2026-12-11 (upgrade v1.6.19 -> v1.6.20). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
 history below refer to `apply-windows-port.py` as it was before the robustness refactor (the multi-line ones are now patches, see the ledger in
 `windows/patches/README.md`).*
+
+- **Defender false positives, install-root ACL, version resources (2026-12-13, field report; Linux checks green, nothing of it has run in CI):**
+  - **Field report:** on a real server (still 1.6.17-win1) Defender quarantined `C:\bunkerweb\usr\sbin\nginx.exe` (`Trojan:Win32/Bearfoos.A!ml`, real-time protection, a machine-learning verdict,
+    ~9 h after signature update 1.465.72.0, unrelated to the Windows Update of the same day) so `bunkerweb-nginx` died with `FileNotFoundError: [WinError 2]` in `start_nginx`;
+    `var\cache\bunkerweb\bunkernet\reports.json` was quarantined *every hour* since 12.12 (`Exploit:Python/CVE-2026-142748.HA!MTB`, content match on attack payloads; BunkerNet reporting
+    never worked there); the 14.11 install had lost `web-shells-php.data` (`Backdoor:PHP/Dirtelti.MTJ`).
+  - **Found on the way, a real security bug independent of Defender:** `C:\bunkerweb` inherited `C:\`'s ACL (every user may add files in subfolders, on some systems modify), only
+    `etc\bunkerweb`/`var\lib\bunkerweb` were restricted, and all services run as LocalSystem: a `.pth` in `python\Lib\site-packages` or a DLL in `usr\sbin` = code execution as SYSTEM.
+  - **(1) ACL:** `SecureInstallRoot` in `bunkerweb.iss` (`PrepareToInstall`, before extraction, every install): root protected with Administrators + SYSTEM full (OI)(CI), Users `(RX)` on the
+    root only; `icacls C:\bunkerweb\* /reset /T` (explicit ACEs gone), `/setowner Administrators /T`, Users `(OI)(CI)RX` on `usr`. A failing step aborts the install (exit 11-15 = step).
+  - **(2) Exclusions:** folders instead of files, one list `#define DefenderExclusions` (install + uninstall): `usr\sbin`, `usr\bin`, `usr\share\bunkerweb\service`, `usr\share\bunkerweb\deps\lib`,
+    the two CRS folders, `var\cache\bunkerweb\bunkernet`. Python, etc, var\lib, logs, tmp stay scanned. Added only after (1) succeeded.
+  - **(5) Detection:** `bwctl defender` (exit 1 on missing exclusions or detections under `C:\bunkerweb` in 30 days, for a scheduled task) and the same report in `bwctl status`
+    (`DEFENDER_EXCLUSIONS` in `bwctl.py`; `test-port.py` `DefenderExclusions` keeps it equal to the installer's list, forbids python/etc/var\lib/log/tmp/www, and checks that `PrepareToInstall`
+    restricts the ACL before excluding). `bwsvc.py` logs a clear error when `nginx.exe` is missing; the installer warns when it is missing after the install. Smoke test: new steps
+    "Only Administrators and SYSTEM can write to C:\bunkerweb" (owner + write ACEs of 16 paths, secrets unreadable), "Microsoft Defender exclusions are in place (bwctl defender)",
+    "Our binaries carry version resources" (+ table of every PE file with version info and Authenticode status), and "Microsoft Defender finds nothing in the excluded program folders"
+    (`Update-MpSignature`, MAPS on/samples never, `MpCmdRun -Scan -ScanType 3 -File <dir> -DisableRemediation`, which ignores exclusions and never quarantines; the 4 program folders + the
+    setup exe; a detection fails the smoke test -> draft -RC; no Defender on the runner -> warning).
+  - **(6) Version resources:** `build-native.sh` group "Windows version resources" writes a VERSIONINFO `.rc` per binary (`windres`, company "BunkerWeb for Windows (unofficial port)",
+    product = BunkerWeb version, file version from `deps.json`/`nginx.h`) and links it into `nginx.exe` (`--with-ld-opt`; nginx's gcc build links no resource of its own), `lua51.dll`/`luajit.exe`
+    (`TARGET_SHLDFLAGS`/`TARGET_LDFLAGS`), `cjson.so`, `gd.so`; "verify" requires a `.rsrc` section in all five. The helpers were run on Linux with windres stubbed (rc text, version clamping).
+  - **Unverified (CI only), in order:** `windres` in UCRT64 and the five links (native job, group "Windows version resources" and the `.rsrc` check); ISCC compiling `{#StringChange(...)}`
+    and the `[Code]` changes; `icacls` `/reset /T` + `/setowner` on the runner (a smoke-test pre-seeded `variables.env` exists before install) and its duration on an upgrade with a full
+    Python tree; the ACL smoke step's rights mask; whether `MpCmdRun -DisableRemediation` returns 2 / prints "found N threats" as assumed and whether the runner's Defender service is running at
+    all (GitHub images tune it down; the step only warns then); `bwctl defender`'s PowerShell JSON on Windows PowerShell 5.1 (formatting tested on Linux with mocked data). Also unverified: whether
+    a *folder* exclusion silences the behaviour-based part of an `!ml` detection (the event listed the running processes too). Managed Defender (MDE/Intune without local merge) ignores the
+    exclusions; README 5.1 says so.
+  - **No `CACHE_VERSION` bump:** `build-native.sh` is in the `native` key, `windows/**` in the `package` key, smoke steps are not cached.
+  - **Code signing, SignPath Foundation assessed (not done, decision for the user):** read signpath.org/terms and docs.signpath.io (GitHub trusted build system, artifact configuration,
+    projects, origin verification). Findings: (a) the Foundation certificate may only sign the team's *own* binaries; upstream builds (nginx, LuaJIT, OpenSSL, libModSecurity, the Lua
+    modules, WinSW, busybox) may only be *included unsigned* in a signed installer (modified upstream builds only if upstream publishes signed builds and a visible fork is reviewed),
+    so `nginx.exe`, the file Defender removed, would stay unsigned: only the Inno Setup installer (and possibly its uninstaller) qualifies; (b) eligibility blockers: "OSI licence without
+    commercial dual-licensing for all components, no proprietary component" vs. ApexCharts 6.x in the UI; BunkerNet/anonymous reports need a privacy policy shown during installation and
+    installer options to disable them; a "Code signing policy" section with roles, MFA for all members; "verifiable reputation" for downloadable executables (a young project may be refused,
+    no appeal); (c) automation: `signpath/github-action-submit-signing-request@v3` after `upload-artifact` (artifact id), GitHub-hosted runners only, origin verification (repo, branch, commit),
+    **manual approval of every release** (an approver clicks in SignPath; the action waits, `wait-for-completion-timeout-in-seconds`), SignPath's malware scan cannot be disabled for OSS
+    (a Defender-like false positive would block signing), and origin verification lists "prevent caching from previous builds" (our `actions/cache` restores of modsecurity/native/python/
+    package would probably have to be skipped for signed releases). Inno installers are not a composite format SignPath can deep-sign (`<pe-file><authenticode-sign/>` on the setup exe; nested
+    files would need a first request on a ZIP of the staged tree, which the policy forbids for upstream binaries anyway). Alternative that does cover `nginx.exe`: an own certificate
+    (Azure Artifact Signing or an OV certificate, kept in an HSM, e.g. SignPath's free OSS subscription with "bring your own certificate", which still requires the OSS-licence conditions).
 
 - **Upgrade v1.6.19 -> v1.6.20 (2026-12-11, Linux port check green with lupa/jinja2, nothing of it has run in CI):**
   the submodule moved from `f4cb4ff` (`v1.6.19`) to `a5344e1` (`v1.6.20`, `src/VERSION` = `1.6.20`, so tag `v1.6.20-win1`, a regular release marked *latest*).

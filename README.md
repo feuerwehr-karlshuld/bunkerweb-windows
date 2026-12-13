@@ -318,9 +318,60 @@ Run the setup as Administrator. The wizard offers four tasks, all selected by de
 | Start the BunkerWeb services after installation | Starts nginx, scheduler (and UI) at the end |
 | Enable the web UI service | Sets `bunkerweb-ui` to Automatic. Without it the UI service is Disabled |
 | Allow inbound HTTP/HTTPS in Windows Firewall | Creates the rule group **BunkerWeb** (TCP `HTTP_PORT` and `HTTPS_PORT` from an existing `variables.env`, otherwise 80 and 443; all profiles) |
-| Exclude the ModSecurity rule files from Microsoft Defender scans | Adds the Defender exclusions `C:\bunkerweb\usr\share\bunkerweb\core\modsecurity` and `C:\bunkerweb\var\cache\bunkerweb\modsecurity` **before** the files are extracted (removed again on uninstall). Defender otherwise tends to delete the CRS data file `web-shells-php.data` (a list of web shell signatures), after which nginx refuses its configuration with `Failed to open file: 'web-shells-php.data'`. Only the rule directories are excluded, not nginx or Python |
+| Exclude the BunkerWeb program folders, the ModSecurity rule files and the BunkerNet cache from Microsoft Defender scans | Adds the Defender exclusions below **before** the files are extracted (removed again on uninstall) |
 
-Other antivirus products cannot be configured by the installer: add the same two exclusions there before installing. The installer checks at the end that `web-shells-php.data` exists and warns (and logs) if it does not.
+**Microsoft Defender.** Defender has removed files of this port several times. All of these were false positives, and all of them broke BunkerWeb:
+
+- it deleted the CRS data file `web-shells-php.data` (a list of web shell signatures) during the installation, after which nginx refuses its configuration with `Failed to open file: 'web-shells-php.data'`;
+- weeks after the installation, after a signature update, it quarantined our own, unsigned `nginx.exe` (machine-learning verdict `Trojan:Win32/Bearfoos.A!ml`), after which the nginx service fails with `C:\bunkerweb\usr\sbin\nginx.exe does not exist` (older builds: `FileNotFoundError ... [WinError 2]`);
+- it quarantined the BunkerNet report cache `reports.json` (attack payloads, `Exploit:Python/CVE-...`) every hour, so BunkerNet reporting never worked.
+
+The binaries of this port are built from source in CI and are not code-signed, so any of them can be the next one. The `defender` task
+therefore excludes whole folders, not single files:
+
+| Excluded folder | Why |
+|---|---|
+| `C:\bunkerweb\usr\sbin`, `C:\bunkerweb\usr\bin` | `nginx.exe` and its DLLs (LuaJIT, libModSecurity, OpenSSL, MSYS2 libraries), busybox, openssl, sqlite3, luajit |
+| `C:\bunkerweb\usr\share\bunkerweb\service` | the WinSW service wrappers (`bunkerweb-*.exe`) |
+| `C:\bunkerweb\usr\share\bunkerweb\deps\lib` | the Lua C modules (`cjson.so`, `gd.so` are Windows DLLs), libmaxminddb, zlib |
+| `C:\bunkerweb\usr\share\bunkerweb\core\modsecurity`, `C:\bunkerweb\var\cache\bunkerweb\modsecurity` | OWASP CRS rule data (attack signatures by design) |
+| `C:\bunkerweb\var\cache\bunkerweb\bunkernet` | BunkerNet reports (payloads of blocked attacks by design) |
+
+Python, the configuration, the data, the logs and nginx's temporary files stay scanned. Excluding folders is only safe when nobody but
+administrators can write to them, so the installer always restricts `C:\bunkerweb` (task or not): owner and full control for
+Administrators and SYSTEM only; Users may list `C:\bunkerweb` and read/execute `usr\`; `etc\bunkerweb` and `var\lib\bunkerweb` (secrets)
+are not readable by anyone else. This matters regardless of Defender: below `C:\`, a new folder lets every user add files by default, and
+the services run as LocalSystem, so a file planted in `usr\` (a `.pth` file in Python's `site-packages`, a DLL next to `nginx.exe`) would run
+as SYSTEM. If the installer cannot set the permissions, it stops. On an upgrade it also resets permissions and owners that someone changed below `C:\bunkerweb`.
+
+What the exclusions do not cover:
+
+- Servers managed centrally (Microsoft Defender for Endpoint, Intune or group policy without "local admin merge", EDR in block mode) ignore
+  local exclusions. There the administrator has to add the same exclusions in the management console (or allow the files by hash or
+  certificate indicator).
+- Other antivirus products cannot be configured by the installer: add the same exclusions there before installing.
+- An exclusion only stops future detections. The installer checks at the end that `web-shells-php.data` and `nginx.exe` exist and warns
+  (and logs) if they do not. Later on, `bwctl status` and `bwctl defender` (11.1) list missing exclusions and every Defender detection of a
+  file under `C:\bunkerweb` in the last 30 days. `bwctl defender` exits with 1 in that case, so it can run as a scheduled task that alerts you.
+
+Restoring what Defender already quarantined (elevated PowerShell): add the exclusions first, otherwise the restored file is quarantined
+again right away, then restore, or simply run the installer again with the `defender` task.
+
+```powershell
+& "C:\Program Files\Windows Defender\MpCmdRun.exe" -Restore -ListAll
+Add-MpPreference -ExclusionPath 'C:\bunkerweb\usr\sbin','C:\bunkerweb\usr\bin','C:\bunkerweb\usr\share\bunkerweb\service','C:\bunkerweb\usr\share\bunkerweb\deps\lib','C:\bunkerweb\usr\share\bunkerweb\core\modsecurity','C:\bunkerweb\var\cache\bunkerweb\modsecurity','C:\bunkerweb\var\cache\bunkerweb\bunkernet'
+& "C:\Program Files\Windows Defender\MpCmdRun.exe" -Restore -Name "Trojan:Win32/Bearfoos.A!ml" -All   # the ThreatName from -ListAll
+bwctl restart
+```
+
+Please report such a detection as an issue of this repository. Each one is also worth sending to Microsoft as a false positive
+(https://www.microsoft.com/wdsi/filesubmission, "Software developer", "Incorrectly detected as malware"). That removes it for every user once
+it is analysed. The CI smoke test scans the program folders and the installer with the newest Defender signatures before each release, but
+machine-learning verdicts in Defender's cloud can change at any time after that.
+
+The binaries this port compiles (`nginx.exe`, `lua51.dll`, `luajit.exe`, `cjson.so`, `gd.so`) carry Windows version information
+(Properties > Details: company "BunkerWeb for Windows (unofficial port)", component version, licence). Unsigned binaries without
+metadata are reportedly more likely to be flagged. That reduces the risk, it does not remove it.
 
 The installer also adds `C:\bunkerweb\usr\bin` to the system `PATH`, so `bwctl` and `bwcli` work in **new** shells.
 
@@ -331,7 +382,8 @@ The installer also adds `C:\bunkerweb\usr\bin` to the system `PATH`, so `bwctl` 
 ```
 
 Leave a task out of `/TASKS` to skip it, e.g. `/TASKS="startservices,firewall,defender"` installs without the web UI. Scripts written for earlier
-revisions that pass their own `/TASKS` list need `defender` added, otherwise no exclusion is created.
+revisions that pass their own `/TASKS` list need `defender` added, otherwise no exclusion is created. Scripts that already pass `defender`
+get the folder exclusions of 5.1 on the next upgrade by themselves.
 
 > Tip: you can create `C:\bunkerweb\etc\bunkerweb\variables.env` **before** running the installer (section 6). BunkerWeb then starts
 > directly with your configuration instead of the loading page. The CI smoke test installs this way.
@@ -351,6 +403,9 @@ bunkerweb-ui           running
 bunkerweb-api          stopped
 nginx health           ok
 internal api           ok
+microsoft defender     real-time protection on, signatures 1.465.80.0
+  exclusions           all 7 in place
+  detections           none under C:\bunkerweb in the last 30 days
 ```
 
 - `nginx health: loading` is normal for the first seconds (up to about a minute) after a start: nginx runs with a temporary
@@ -360,6 +415,8 @@ internal api           ok
   rewrites an existing `variables.env`): delete it and run `bwctl reload-scheduler`.
 - On first start the installer creates default `variables.env`, `scheduler.env` and `ui.env` files in `C:\bunkerweb\etc\bunkerweb\`
   if they don't exist yet.
+- If `microsoft defender` lists missing exclusions or detections, see 5.1. Run `bwctl status` from an elevated shell: Defender hides its
+  exclusions (and possibly detections) from other users.
 
 ---
 
@@ -1016,7 +1073,8 @@ security checks.
 
 | Task | Command (elevated PowerShell) |
 |---|---|
-| Overview: services, nginx health, internal API | `bwctl status` |
+| Overview: services, nginx health, internal API, Microsoft Defender | `bwctl status` |
+| Microsoft Defender: missing exclusions, detections under `C:\bunkerweb` (exit 1 if any; for a scheduled check) | `bwctl defender` |
 | Apply `variables.env` / snippets | `bwctl reload-scheduler` |
 | Reload nginx with its current configuration | `bwctl reload` |
 | Test the generated nginx configuration | `bwctl test` |
@@ -1178,7 +1236,7 @@ are one-way.
 
 *Settings → Apps → BunkerWeb for Windows → Uninstall* (or `C:\ProgramData\BunkerWeb\uninstall\unins000.exe`). The uninstaller:
 
-- removes the services, the program files, the firewall rule group and the `PATH` entry;
+- removes the services, the program files, the firewall rule group, the Microsoft Defender exclusions of 5.1 and the `PATH` entry;
 - **keeps** `C:\bunkerweb\etc\bunkerweb`, `C:\bunkerweb\var\lib\bunkerweb`, `C:\bunkerweb\var\cache\bunkerweb` and `C:\bunkerweb\var\log\bunkerweb`. Delete them by hand
   if you really want to remove everything.
 
@@ -1221,6 +1279,9 @@ away from 80/443 works the same way, but remember the router forward and `bwctl 
 |---|---|---|
 | Every site shows the BunkerWeb **loading page** | `IS_LOADING=yes` still in `variables.env` (default file of earlier port versions), or the scheduler never applied the configuration | Remove the line; `bwctl reload-scheduler`; `bwctl logs scheduler` |
 | A service stops right after starting | Configuration error, port conflict, damaged installation | `bwctl logs service-<name>`; 12.2; re-run the installer (repair) |
+| nginx service log: `C:\bunkerweb\usr\sbin\nginx.exe does not exist` (older builds: `FileNotFoundError: [WinError 2]` in `start_nginx`) | An antivirus quarantined `nginx.exe` (Defender: `Trojan:Win32/Bearfoos.A!ml`, a false positive) | `bwctl defender`; restore and exclude as in 5.1, or re-run the installer with the `defender` task |
+| BunkerNet reports never arrive; Defender quarantines `reports.json` every hour (`Exploit:Python/...`) | The report cache contains attack payloads | Exclusion `C:\bunkerweb\var\cache\bunkerweb\bunkernet` (5.1) |
+| Installer stops: "The permissions of C:\bunkerweb could not be restricted" | `icacls` failed (setup log names the step), e.g. a file locked by another program or a policy | Close programs that use files below `C:\bunkerweb`, run the setup again; check the setup log |
 | Changes in `variables.env` have no effect | Not applied, or the scheduler rejected the configuration | `bwctl reload-scheduler`; scheduler log; `-CheckOnly` of the apply script |
 | `bwctl reload-scheduler`: "scheduler is not running" | Scheduler service stopped or crashed | `Start-Service bunkerweb-scheduler`; `bwctl logs service-scheduler` |
 | `bwctl reload-scheduler`: "Access denied" | Shell is not elevated | Use an elevated (administrator) PowerShell |
@@ -1278,6 +1339,7 @@ not at bunkerity/bunkerweb.
 | External plugins that run Linux binaries or shell scripts | Only work if busybox provides the tool |
 | Some upstream features are untested on Windows (e.g. Redis clustering, CrowdSec bouncer, PRO plugins) | Test before use |
 | Unofficial build, not covered by Bunkerity support | Keep the rollback path (4.3) |
+| Binaries are not code-signed | Antivirus products may flag them (false positives, 5.1); Windows shows "Unknown publisher" for the installer |
 
 **Licence:** BunkerWeb is licensed under the AGPLv3. This port and its installer are a modified version under the same licence.
 The complete corresponding source is this repository (including `windows/` and the `bunkerweb` submodule commit) at the tag

@@ -8,10 +8,10 @@
     },
     "WinSW-MIT.txt": {
       "sha256": "1cdf703c10a70e5973bf3acf2a5eeabe7746237155b92db2034aeae26fdf7802",
-      "source": "https://raw.githubusercontent.com/winsw/winsw/v2.14.2/LICENSE.txt",
+      "source": "https://raw.githubusercontent.com/winsw/winsw/v2.15.0/LICENSE.txt",
       "for": {
         "pin": "winsw",
-        "version": "2.14.2"
+        "version": "2.15.0"
       }
     },
     "busybox-w32-GPL-2.0.txt": {

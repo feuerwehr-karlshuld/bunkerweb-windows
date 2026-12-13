@@ -83,8 +83,8 @@ env:
   # 2.13 renamed the .NET Framework build to NET462 (4.6.1 is dropped; every supported Windows Server has 4.7.2+). Up to 2.13 the
   # release assets carried a _Release suffix (WinSW.NET462.exe_Release), from 2.14 they do not. The file is saved as WinSW.exe
   # below, so the name only matters here. Change URL and SHA-256 together; tools-watch.py reports newer releases.
-  WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW.NET462.exe
-  WINSW_SHA256: 362b15af2f8914e56f79b47f464b3ed3b51e11c7aba13a3d33cb536e7e0cdb69
+  WINSW_URL: https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW.NET462.exe
+  WINSW_SHA256: ebe20e08107b2bb0b27125d22aee432018b1a55f33fb2f4d9acc678328d0515b
   # OpenSSL is ALWAYS the version BunkerWeb's own images require (the `libssl3>=X.Y.Z-rN` pins in bunkerweb/src/*/Dockerfile), so the
   # port runs the TLS library BunkerWeb is built and tested with. It is built from OpenSSL's official source tarball by
   # windows/build/build-native.sh (MSYS2 does not offer that version: its archive stops at 3.5.4, its default is 4.x) and linked

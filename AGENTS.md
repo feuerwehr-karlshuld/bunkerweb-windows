@@ -117,7 +117,7 @@ target commit is the current one (a rerun keeps its number).
 
 - Every job: `core.autocrlf false` + `core.longpaths true`, checkout with submodules, setup-python, then `prepare-src`.
   LF endings matter: the anchored replacements match exact text including newlines.
-- Downloads are pinned and SHA-256 verified (busybox-w32, WinSW 2.14.2 `WinSW.NET462.exe`, and the OpenSSL source tarball that
+- Downloads are pinned and SHA-256 verified (busybox-w32, WinSW 2.15.0 `WinSW.NET462.exe`, and the OpenSSL source tarball that
   `build-native.sh` compiles: `OPENSSL_VERSION` + `OPENSSL_SHA256`, which follow BunkerWeb, hard rule 7; MSYS2 is not used for OpenSSL: its archive stops at 3.5.4 and its default is 4.x). Change URL/name and hash together.
   The nightly `tools-watch` job (`port-check.yml`) reports newer releases of these, of waitress, of every action and of newer *patch* releases of the pinned OpenSSL series (listed, never taken on their own); an update that
   was looked at and declined goes into `windows/build/tools-watch.ignore` (none at the moment). If you rename `WINSW_URL`, `BUSYBOX_URL`,
@@ -354,6 +354,15 @@ Bump every occurrence (`grep -rn 'uses: owner/repo@' .github`), including `.gith
 *Last updated 2026-12-11 (upgrade v1.6.19 -> v1.6.20). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
 history below refer to `apply-windows-port.py` as it was before the robustness refactor (the multi-line ones are now patches, see the ledger in
 `windows/patches/README.md`).*
+
+- **WinSW 2.14.2 -> 2.15.0 (2026-12-13, `tooling-update` issue #11, unverified in CI):** `WINSW_URL` is `.../v2.15.0/WinSW.NET462.exe`, `WINSW_SHA256`
+  `ebe20e08107b2bb0b27125d22aee432018b1a55f33fb2f4d9acc678328d0515b` (computed from a real download, 790528 bytes, equal to the digest in GitHub's release API).
+  Release notes read: new `requiredPrivileges` option (we do not use it), NuGet package now carries the .NET executables, and two `roll-by-size` log fixes
+  (`roll-by-size-time` disposed-file write, and logging continues when `roll-by-size` cannot roll/open the file); the `Started process <pid>` wrapper wording is not
+  mentioned. `LICENSE.txt` of v2.15.0 is byte-identical to the shipped `WinSW-MIT.txt` (same SHA-256), so only `source`/`for.version` in `components.json` moved.
+  No `CACHE_VERSION` bump (`WINSW_SHA256` is in the `package` key). **Watch in the next run:** the smoke test's service steps (fail-fast `Started process` count in
+  `<svc>.wrapper.log`, stop/restart/uninstall) and that `roll-by-size` logs still appear under `var\log\bunkerweb\service`. Reverting is the two `env` lines + the two
+  `components.json` fields.
 
 - **Defender false positives, install-root ACL, version resources (2026-12-13, field report; Linux checks green, nothing of it has run in CI):**
   - **Field report:** on a real server (still 1.6.17-win1) Defender quarantined `C:\bunkerweb\usr\sbin\nginx.exe` (`Trojan:Win32/Bearfoos.A!ml`, real-time protection, a machine-learning verdict,

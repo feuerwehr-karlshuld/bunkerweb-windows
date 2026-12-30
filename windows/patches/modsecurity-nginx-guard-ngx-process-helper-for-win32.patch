@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: BunkerWeb Windows port <bunkerweb-windows@users.noreply.invalid>
+Date: Wed, 30 Dec 2026 14:02:41 +0100
+Subject: [PATCH] modsecurity-nginx: guard NGX_PROCESS_HELPER for win32
+
+BunkerWeb's modsecurity-nginx-reload-memory.patch checks ngx_process == NGX_PROCESS_HELPER in ngx_http_modsecurity_cleanup_rules(). On win32 nginx has no helper process, so src/os/win32/ngx_process_cycle.h does not define NGX_PROCESS_HELPER.
+
+Upstream: could go to BunkerWeb's modsecurity-nginx-reload-memory.patch
+
+Check: the native build compiles ngx_http_modsecurity_module.c without it
+
+diff --git a/deps/src/modsecurity-nginx/src/ngx_http_modsecurity_module.c b/deps/src/modsecurity-nginx/src/ngx_http_modsecurity_module.c
+index 9cfe836..0cbc206 100644
+--- a/deps/src/modsecurity-nginx/src/ngx_http_modsecurity_module.c
++++ b/deps/src/modsecurity-nginx/src/ngx_http_modsecurity_module.c
+@@ -1531,7 +1531,10 @@ ngx_http_modsecurity_cleanup_rules(void *data)
+      * single process) still frees them when a reload replaces the cycle.
+      */
+     if (ngx_process == NGX_PROCESS_WORKER
+-        || ngx_process == NGX_PROCESS_HELPER)
++#ifdef NGX_PROCESS_HELPER
++        || ngx_process == NGX_PROCESS_HELPER
++#endif
++       )
+     {
+         return;
+     }

@@ -14,7 +14,7 @@ Upstream: none, Windows specific
 Check: the generator logs no "could not bind libssl" warning without this patch (e.g. upstream probes a bundled libssl)
 
 diff --git a/common/gen/Templator.py b/common/gen/Templator.py
-index f6dbbad..eeab1ba 100644
+index 6a7ba85..edc5925 100644
 --- a/common/gen/Templator.py
 +++ b/common/gen/Templator.py
 @@ -51,11 +51,17 @@ def _set1_groups_list_probe():

@@ -15,7 +15,7 @@ HTTP backends on the same server and in the LAN, Let's Encrypt via **HTTP-01** (
 
 ## Hard rules
 
-1. **Never modify anything in `bunkerweb/`.** It is a pinned git submodule (upstream tag, currently v1.6.20).
+1. **Never modify anything in `bunkerweb/`.** It is a pinned git submodule (upstream tag, currently v1.6.21-rc1).
    All Windows changes are applied to a *copy* (`build/src`) at build time by `windows/build/apply-windows-port.py` or come from
    `windows/overlay/`. If upstream code must change, prefer (in this order) a runtime shim in `windows/overlay/`, a pattern in
    `pathrewrite.py`, a patch in `windows/patches/` (via `patchtool.py`, never hand-edited), and only then an anchored one-line
@@ -351,9 +351,19 @@ Bump every occurrence (`grep -rn 'uses: owner/repo@' .github`), including `.gith
 
 ## Current state
 
-*Last updated 2026-12-11 (upgrade v1.6.19 -> v1.6.20). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
+*Last updated 2026-12-30 (upgrade v1.6.20 -> v1.6.21-rc1). Update this section whenever the pipeline state changes. Step numbers (3c, 7b, 12b, 12c, 12d, 13, ...) in the
 history below refer to `apply-windows-port.py` as it was before the robustness refactor (the multi-line ones are now patches, see the ledger in
 `windows/patches/README.md`).*
+
+- **Upgrade v1.6.20 -> v1.6.21-rc1 (2026-12-30, Linux port check green without lupa/jinja2, nothing of it has run in CI):**
+  the submodule moved from `a5344e1` (`v1.6.20`) to `8f73577` (`v1.6.21-rc1`, `src/VERSION` = `1.6.21~rc1`, so tag `v1.6.21-rc1-win1`, published as a GitHub pre-release).
+  - `patchtool.py import --force --rev v1.6.21-rc1` + `export` rebased all 11 patches; one merge conflict in `common/gen/Templator.py` (`templator-render-in-one-worker-thread-instead-of-forked.patch`), resolved by keeping `initializer=self._init_worker` on `ThreadPoolExecutor(max_workers=1, initializer=self._init_worker)` because `_render_server_batch` is `@staticmethod` and reads `Templator._worker`. Added patch #12 (`modsecurity-nginx-guard-ngx-process-helper-for-win32.patch`) because `modsecurity-nginx-reload-memory.patch` uses `NGX_PROCESS_HELPER`, which is undefined on win32 (`src/os/win32/ngx_process_cycle.h`). All anchored replacements in `apply-windows-port.py` matched unchanged.
+  - `src/deps/deps.json`: `headers-more-nginx-module` `v0.41` -> `v0.42`, `lua-resty-mlcache` `v2.7.0` -> `v2.8.0`, `lua-resty-openssl` `v1.10.0` -> `v1.10.1`, `lua-resty-session` `v4.3.0` -> `v4.5.1`, `lualogging` `v1.8.2` -> `v1.8.3`, `mbedtls` `v4.2.0` -> `v4.3.0`, `modsecurity-nginx` commit updated (upstream removed `deps/misc/ngx_http_modsecurity_access.c` since `modsecurity-nginx` now ships it directly; removed the `cp` from `build-native.sh`), `zstd` `v1.5.7` -> `v1.6.0`.
+  - Dockerfiles & OpenSSL: OpenSSL floor unchanged (`libssl3>=3.5.10-r0` in `src/bw/Dockerfile`, `check-openssl-pin.py` passes). `tools-watch.py` checked all 11 repo pins (`Everything is up to date`).
+  - `src/linux/scripts/*.sh`: added `safe-fs.sh` symlink-attack hardening (`bw_create_file`, `bw_ensure_dir`, `bw_write_file_as_nginx`); Windows `bwsvc.py` runs as LocalSystem with restricted root ACLs (`SecureInstallRoot`). No changes in `src/common/settings.json` or `utils.sh`.
+  - `hazards.baseline.txt` updated (394 occurrences in 226 pairs): reviewed `plugins.py` `is_absolute()` (handled by `sitecustomize.py`), `crowdsec/lib/plugins/crowdsec/iputils.lua` `inet_pton` (moved file, shimmed by `winffi.lua`), `crowdsec/lib/plugins/crowdsec/metrics.lua` (`name="nginx bouncer"` string), `lua-resty-openssl/scripts/update_contributors.py` (dev script), `scheduler/main.py` (`write_text` UTF-8).
+  - Licence check unchanged (64 components, 66 files, 0 warnings); 48/50 unit tests pass (2 `WinffiLua` tests skipped because `lupa` is not installed; `jinja2` also not installed locally).
+  - **Unverified (CI only):** building `zstd` 1.6.0, `headers-more` 0.42, `modsecurity-nginx`, and the updated Python wheels on Windows (`cp314`), plus the full smoke test and `Templator.py` `ThreadPoolExecutor(..., initializer=self._init_worker)` at runtime.
 
 - **WinSW 2.14.2 -> 2.15.0 (2026-12-13, `tooling-update` issue #11, unverified in CI):** `WINSW_URL` is `.../v2.15.0/WinSW.NET462.exe`, `WINSW_SHA256`
   `ebe20e08107b2bb0b27125d22aee432018b1a55f33fb2f4d9acc678328d0515b` (computed from a real download, 790528 bytes, equal to the digest in GitHub's release API).

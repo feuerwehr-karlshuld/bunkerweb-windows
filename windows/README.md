@@ -48,7 +48,7 @@ All of it is written for Linux. The port keeps BunkerWeb's own code and Linux la
 | gunicorn | waitress (web UI) and uvicorn (API). |
 | `systemctl reload bunkerweb-scheduler` | `bwctl reload-scheduler`, which uses a named event (ACL: SYSTEM and Administrators) and is mapped to the scheduler's SIGHUP handler. |
 | Config generator's libssl probe for `ssl_ecdh_curve` (`find_library("ssl")`, `libssl.so.*`) | Loads the shipped `usr\sbin\libssl-3-x64.dll` (patch `templator-load-the-shipped-libssl-...`). |
-| System OpenSSL (`libssl.a` of the distribution is linked into `nginx.exe`) | **Always the version BunkerWeb's own images require** (`libssl3>=X.Y.Z` in `bunkerweb/src/bw/Dockerfile`, 3.5.10 for BunkerWeb 1.6.20). Built from OpenSSL's official source tarball by `build-native.sh` (`OPENSSL_VERSION` + `OPENSSL_SHA256` in the workflow env) with the UCRT64 GCC of MSYS2, which cannot supply it itself (its archive stops at 3.5.4, its default is 4.x). Static archives go into `nginx.exe`, `openssl.exe` and `libssl-3-x64.dll` / `libcrypto-3-x64.dll` come from the same build. `check-openssl-pin.py` keeps the pin in step with BunkerWeb, see [OpenSSL: the version of BunkerWeb](#openssl-the-version-of-bunkerweb). |
+| System OpenSSL (`libssl.a` of the distribution is linked into `nginx.exe`) | **Always the version BunkerWeb's own images require** (`libssl3>=X.Y.Z` in `bunkerweb/src/bw/Dockerfile`, 3.5.10 for BunkerWeb 1.6.21~rc1). Built from OpenSSL's official source tarball by `build-native.sh` (`OPENSSL_VERSION` + `OPENSSL_SHA256` in the workflow env) with the UCRT64 GCC of MSYS2, which cannot supply it itself (its archive stops at 3.5.4, its default is 4.x). Static archives go into `nginx.exe`, `openssl.exe` and `libssl-3-x64.dll` / `libcrypto-3-x64.dll` come from the same build. `check-openssl-pin.py` keeps the pin in step with BunkerWeb, see [OpenSSL: the version of BunkerWeb](#openssl-the-version-of-bunkerweb). |
 | `DNS_RESOLVERS` default `127.0.0.11` (Docker's DNS) | Public resolvers, the same as the Linux packages (DNS4EU + Cloudflare; one-line replacement in `apply-windows-port.py`, step 3b). |
 | `os.replace` over a live generated file | Retried for up to 20 s on `PermissionError` (patch `sync-tree-retry-replacing-...`), because Windows refuses to replace files that another process has open. |
 
@@ -323,6 +323,16 @@ from 1.30.8 to 1.30.9 (`build-native.sh` compiles `$D/nginx`; `nginx-1.30.8` was
 comes from MSYS2's floating `sqlite3` package and Python uses bundled CPython 3.14), and added the 1.6.20 version-stamp
 migrations (`Database.py`, `model.py`, 4 alembic files). OpenSSL stayed at 3.5.10, and no requirements, settings,
 templates, Lua files, Linux scripts, anchored replacements or hazard baseline entries changed.
+
+The 1.6.20 -> 1.6.21-rc1 upgrade rebased 10 of 11 patches cleanly and had one conflict in `common/gen/Templator.py`
+(`templator-render-in-one-worker-thread-instead-of-forked.patch`): upstream added `initializer=self._init_worker` to set
+`Templator._worker = self` for `@staticmethod _render_server_batch`, so `ThreadPoolExecutor(max_workers=1,
+initializer=self._init_worker)` keeps it. Upstream updated `headers-more-nginx-module` (v0.42), `lua-resty-mlcache` (v2.8.0),
+`lua-resty-openssl` (v1.10.1), `lua-resty-session` (v4.5.1), `lualogging` (v1.8.3), `mbedtls` (v4.3.0), `modsecurity-nginx`,
+`zstd` (v1.6.0), and Python requirements (`certbot` 5.10.0, `fastapi` 0.163.2, etc.), and added `safe-fs.sh` to the Linux
+service scripts. OpenSSL stayed at 3.5.10, `settings.json` did not change, and `hazards.baseline.txt` was updated for the
+moved `crowdsec/.../iputils.lua`, `plugins.py` `is_absolute()`, `metrics.lua` string, `lua-resty-openssl` dev script, and
+`scheduler/main.py` `write_text`.
 
 ### OpenSSL: the version of BunkerWeb
 

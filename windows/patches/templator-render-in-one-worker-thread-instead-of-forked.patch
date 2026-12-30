@@ -13,7 +13,7 @@ Upstream: none, Windows specific (no fork); a spawn-safe Templator would remove 
 Check: Templator.render() no longer uses a ProcessPoolExecutor / mp.get_context("fork")
 
 diff --git a/common/gen/Templator.py b/common/gen/Templator.py
-index 8d2e1e1..f6dbbad 100644
+index 49cf70c..6a7ba85 100644
 --- a/common/gen/Templator.py
 +++ b/common/gen/Templator.py
 @@ -1,6 +1,6 @@
@@ -24,12 +24,12 @@ index 8d2e1e1..f6dbbad 100644
  from contextlib import suppress
  from ctypes import CDLL, c_char_p, c_int, c_long, c_void_p
  from ctypes.util import find_library
-@@ -517,7 +517,7 @@ class Templator:
+@@ -488,7 +488,7 @@ class Templator:
  
          failures = self._render_global()
          server_start = perf_counter()
--        with ProcessPoolExecutor(max_workers=max_workers, mp_context=mp.get_context("fork")) as executor:
-+        with ThreadPoolExecutor(max_workers=1) as executor:
+-        with ProcessPoolExecutor(max_workers=max_workers, mp_context=mp.get_context("fork"), initializer=self._init_worker) as executor:
++        with ThreadPoolExecutor(max_workers=1, initializer=self._init_worker) as executor:
              future_to_batch = {}
              for i in range(0, len(servers), batch_size):
                  batch = servers[i : i + batch_size]  # noqa: E203

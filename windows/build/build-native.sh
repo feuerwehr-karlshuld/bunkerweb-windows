@@ -279,7 +279,6 @@ endgroup
 
 # ------------------------------------------------------------------------------------- nginx
 group "nginx: prepare sources"
-cp "$SRC/deps/misc/ngx_http_modsecurity_access.c" "$D/modsecurity-nginx/src/"
 mkdir -p "$D/ngx_brotli/deps"
 if [ -d "$D/brotli" ] && [ ! -d "$D/ngx_brotli/deps/brotli/c" ]; then
 	rm -rf "$D/ngx_brotli/deps/brotli"
